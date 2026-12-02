@@ -554,6 +554,16 @@ def fetch_games(date_str: str, league: str = "nba") -> list[dict]:
     return [_transform_game(g, league=league) for g in matching]
 
 
+def fetch_all_games(league: str = "nba") -> list[dict]:
+    """
+    Every game in the league's rolling window (about 5 days each way), in
+    normalized event format. Same cached requests as fetch_games, without the
+    date filter. Raises if the fetch itself fails.
+    """
+    comp_id = COMPETITION_IDS.get(league, COMPETITION_IDS["nba"])
+    return [_transform_game(g, league=league) for g in _fetch_competition_window(comp_id)]
+
+
 def _transform_game(game: dict, league: str = "nba") -> dict:
     """Transform one 365scores game dict into normalized event format."""
     game_id = str(game["id"])

@@ -64,6 +64,7 @@ MOCK_STATS = {"PTS": 25, "REB": 9, "AST": 9, "STL": 2, "BLK": 9}
 
 from score365_adapter import (
     fetch_games as api_fetch_games,
+    fetch_all_games as api_fetch_all_games,
     fetch_player_boxscore as api_fetch_boxscore,
     fetch_all_teams as api_fetch_all_teams,
     fetch_team_players as api_fetch_team_players,
@@ -1564,6 +1565,14 @@ def get_today_games() -> list[dict]:
     except Exception as exc:
         log.warning("NBA games fetch failed: %s", exc)
         return _games_cache  # return stale cache on error rather than empty list
+
+
+def get_games_by_id(league: str = "nba") -> dict[str, dict]:
+    """Return {game id: event} for every game the feed currently knows about,
+    whatever day it is on. A missing id means "unknown", not "finished"."""
+    games = api_fetch_all_games(league)
+    _check_game_schema(games)
+    return {str(g.get("id")): g for g in games}
 
 
 def get_games_for_date(date: str | None, league: str = "nba") -> list[dict]:

@@ -48,6 +48,7 @@ from monitor import (
     # Data
     get_today_games,
     get_games_for_date,
+    get_games_by_id,
     _eastern_today,
     # Startup
     clear_stale_state,
@@ -649,7 +650,7 @@ def _resolve_monitor_game_id(game_id: str, game_name: str, league: str, game_dat
       bare ID → return as-is (legacy path, already correct)
 
     Falls back to the original game_id on any failure so the alarm is still
-    stored (and will self-expire via today_gone within 60 s).
+    stored (and is dropped by the poller once its game_date has passed).
     """
     if not game_id:
         return game_id
@@ -691,7 +692,7 @@ def _resolve_monitor_game_id(game_id: str, game_name: str, league: str, game_dat
     except Exception as exc:
         log.warning("resolve game_id failed for %s: %s", game_id, exc)
 
-    return game_id  # fallback: store the BSD id; today_gone will expire it
+    return game_id  # fallback: store the BSD id; the poller drops it once its date passes
 
 
 def _invalidate_push_token(push_token: str) -> None:
@@ -908,9 +909,8 @@ def _cleanup_prefixed_alarms() -> None:
 
     These were stored before the _resolve_monitor_game_id fix was deployed.
     The alarm poller works with bare 365scores numeric IDs and can never match
-    a prefixed ID, so these alarms would never fire or self-expire (they rely
-    on today_gone, which requires a non-empty 365scores events list for that
-    day — when there are no games the list is empty and cleanup is skipped).
+    a prefixed ID, so these alarms would never fire and would linger in the
+    user's list until their game_date passes.
     """
     if engine is None:
         return
@@ -1277,25 +1277,43 @@ def _check_and_fire(alarm: Alarm, events: list[dict], summary: dict | None = Non
     return False
 
 
+# Longer than any real game, overtimes included.
+_GAME_MAX_DURATION = timedelta(hours=5)
+
+
+def _started_long_ago(event: dict) -> bool:
+    """True if the game tipped off too long ago for an alert to still be useful."""
+    try:
+        start = datetime.fromisoformat(event.get("date", ""))
+    except (TypeError, ValueError):
+        return False
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - start > _GAME_MAX_DURATION
+
+
 async def _alarm_poller() -> None:
     """
-    Dynamic poll interval:
-      • No active alarms            → sleep 5 min  (nothing to watch)
-      • Alarms exist, no live games → sleep 2 min  (games might start soon)
-      • Live games present          → sleep 60 s   (active monitoring)
-
     Per cycle:
       1. Load all is_active alarms from DB.
-      2. Group by (game_date, league) and fetch the right scoreboard once per group.
-      3. Run _check_and_fire against each alarm with its proper event list.
-      4. Auto-expire alarms whose game_date is more than 1 day in the past.
+      2. Fetch each league's games once and match every alarm by game id.
+      3. Run _check_and_fire for alarms whose game has started.
+      4. Expire an alarm when its game is final, or once its game_date is more
+         than a day in the past (backstop for a game we never saw).
+
+    Alarms are matched by game id, never by date: clients send game_date as
+    their own calendar day (Eastern, UTC or local), so the same game can carry
+    different dates, and a late game crosses Eastern midnight while still live.
+
+    Poll interval: 60 s while any alarm is being watched, otherwise until
+    shortly before the next scheduled game.
     """
     while True:
         if engine is None:
             await asyncio.sleep(60)
             continue
         alarms: list = []
-        events_by_group: dict[tuple[str, str], list[dict]] = {}
+        alarms_by_league: dict[str, list[Alarm]] = {}
         try:
             with Session(engine) as session:
                 alarms = (
@@ -1304,31 +1322,27 @@ async def _alarm_poller() -> None:
                            .all()
                 )
 
-            today_str = _eastern_today()
-            yesterday_str = (datetime.now(timezone.utc) - timedelta(hours=5, days=1)).strftime("%Y%m%d")
+            now_eastern = datetime.now(timezone.utc) - timedelta(hours=5)
+            yesterday_str = (now_eastern - timedelta(days=1)).strftime("%Y%m%d")
+            tomorrow_str  = (now_eastern + timedelta(days=1)).strftime("%Y%m%d")
 
-            # ── Group alarms by (date, league) so each scoreboard is fetched once ──
-            groups: dict[tuple[str, str], list[Alarm]] = {}
+            # ── Group alarms by league so each feed is fetched once ──
             stale: list[Alarm] = []
             for alarm in alarms:
-                # Skip alarms scheduled for a future date — wait for their day
-                if alarm.game_date and alarm.game_date > today_str:
-                    continue
                 # Alarms with no game_date are pre-migration orphans — expire them all.
                 if not alarm.game_date:
                     stale.append(alarm)
                     continue
-                # Auto-expire alarms whose game day is in the past — the game is
-                # over and we either missed the window or the condition was
-                # never met. Without this, the user's "active alarms" list grows
-                # forever after they set an alarm on a finished game.
+                # Backstop for alarms whose game never showed up in the feed.
+                # Without this, the user's "active alarms" list grows forever.
                 if alarm.game_date < yesterday_str:
                     stale.append(alarm)
                     continue
-
-                date_key = alarm.game_date or today_str
-                league_key = (alarm.league or "nba")
-                groups.setdefault((date_key, league_key), []).append(alarm)
+                # More than a day ahead — can't be live yet. "Tomorrow" must be
+                # checked: a client east of New York dates tonight's game tomorrow.
+                if alarm.game_date > tomorrow_str:
+                    continue
+                alarms_by_league.setdefault(alarm.league or "nba", []).append(alarm)
 
             # Drop the stale ones first so we never check them
             if stale:
@@ -1342,48 +1356,58 @@ async def _alarm_poller() -> None:
                     log.info("ALARM EXPIRED   | alarm_id=%d | %s | game_date=%s past | ...%s",
                              a.id, a.target_name or a.target_id, a.game_date, a.user_token[-8:])
 
-            # ── Fetch scoreboards once per (date, league) ──
-            for key in groups:
-                date_str, league = key
+            # ── Fetch each league once and pair every alarm with its game ──
+            started: list[tuple[Alarm, dict]] = []
+            for league, league_alarms in alarms_by_league.items():
                 try:
-                    events_by_group[key] = await asyncio.to_thread(get_games_for_date, date_str, league)
+                    games = await asyncio.to_thread(get_games_by_id, league)
                 except Exception as exc:
-                    log.warning("Poller: %s/%s scoreboard fetch failed: %s", league, date_str, exc)
-                    events_by_group[key] = []
+                    log.warning("Poller: %s games fetch failed: %s", league, exc)
+                    continue
+                for alarm in league_alarms:
+                    event = games.get(str(alarm.game_id or alarm.target_id))
+                    # Not in the feed = unknown (e.g. one endpoint failed), so keep
+                    # the alarm. Only the game's own status may end it.
+                    if event is not None and _get_event_state(event) != "pre":
+                        started.append((alarm, event))
 
-            # Pre-fetch boxscore summaries for all player alarms (still 365-based)
+            # Pre-fetch boxscore summaries for player alarms (still 365-based)
             _summary_cache.clear()
             player_game_ids = {
-                alarm.game_id for alarm in alarms
+                alarm.game_id for alarm, _ in started
                 if alarm.condition_type in ("points", "triple_double") and alarm.game_id
             }
             summaries: dict[str, dict | None] = {}
             for gid in player_game_ids:
                 summaries[gid] = await asyncio.to_thread(_fetch_game_summary, gid)
 
-            for (date_str, league), group_alarms in groups.items():
-                events = events_by_group.get((date_str, league), [])
-                # Build a set of game IDs that are still in the scoreboard feed
-                live_game_ids = {str(e.get("id")) for e in events}
-                for alarm in group_alarms:
-                    try:
-                        summary = summaries.get(alarm.game_id) if alarm.game_id else None
-                        alarm_lang = _get_user_language_from_db(alarm.user_token)
+            for alarm, event in started:
+                try:
+                    summary = summaries.get(alarm.game_id) if alarm.game_id else None
+                    alarm_lang = _get_user_language_from_db(alarm.user_token)
 
-                        # If the game is from a past date, or is no longer in the
-                        # scoreboard feed for today — it has ended, expire it.
-                        # NULL game_date uses today_str (via date_key fallback above),
-                        # so past-date NULL alarms are already grouped under today_str.
-                        # Additionally expire NULL-date alarms that are no longer in feed.
-                        # At this point alarm.game_date is always set (NULL-date alarms
-                        # are caught above as stale). Expire if the game is no longer in feed.
-                        alarm_game_id = str(alarm.game_id or alarm.target_id)
-                        past_date = date_str < today_str
-                        today_gone = date_str == today_str and events and alarm_game_id not in live_game_ids
-                        game_is_gone = past_date or today_gone
-                        if game_is_gone:
-                            log.info("ALARM EXPIRED   | alarm_id=%d | %s | game ended | ...%s",
-                                     alarm.id, alarm.target_name or alarm.target_id, alarm.user_token[-8:])
+                    result = _check_and_fire(alarm, [event], summary, language=alarm_lang)
+                    if _get_event_state(event) == "post" and (
+                        result is False or _started_long_ago(event)
+                    ):
+                        result = None   # game over: expire, never ring hours late
+                    if isinstance(result, dict):
+                        # Build dedup key using the same format as the radar
+                        # so poller and radar share one dedup set and never
+                        # both fire.
+                        gid = alarm.game_id or alarm.target_id
+                        pid = alarm.target_id
+                        if alarm.condition_type == "score_diff":
+                            dedup_key = f"{gid}_game_q{alarm.start_quarter or 4}_id{alarm.id}"
+                        elif alarm.condition_type == "points" and (alarm.start_quarter or 0) > 0:
+                            dedup_key = f"{gid}_{pid}_early_pts_q{alarm.start_quarter}"
+                        elif alarm.condition_type == "points":
+                            dedup_key = f"{gid}_{pid}_total_pts"
+                        else:  # triple_double
+                            dedup_key = f"{gid}_{pid}_triple_double"
+
+                        if not _fire_once(dedup_key, alarm.user_token):
+                            # Already fired by radar or a previous poller tick — skip
                             with Session(engine) as session:
                                 db_row = session.get(Alarm, alarm.id)
                                 if db_row:
@@ -1391,59 +1415,34 @@ async def _alarm_poller() -> None:
                                     session.commit()
                             continue
 
-                        result = _check_and_fire(alarm, events, summary, language=alarm_lang)
-                        if isinstance(result, dict):
-                            # Build dedup key using the same format as the radar
-                            # so poller and radar share one dedup set and never
-                            # both fire.
-                            gid = alarm.game_id or alarm.target_id
-                            pid = alarm.target_id
-                            if alarm.condition_type == "score_diff":
-                                dedup_key = f"{gid}_game_q{alarm.start_quarter or 4}_id{alarm.id}"
-                            elif alarm.condition_type == "points" and (alarm.start_quarter or 0) > 0:
-                                dedup_key = f"{gid}_{pid}_early_pts_q{alarm.start_quarter}"
-                            elif alarm.condition_type == "points":
-                                dedup_key = f"{gid}_{pid}_total_pts"
-                            else:  # triple_double
-                                dedup_key = f"{gid}_{pid}_triple_double"
-
-                            if not _fire_once(dedup_key, alarm.user_token):
-                                # Already fired by radar or a previous poller tick — skip
-                                with Session(engine) as session:
-                                    db_row = session.get(Alarm, alarm.id)
-                                    if db_row:
-                                        db_row.is_active = False
-                                        session.commit()
-                                continue
-
-                            log.info(
-                                "POLLER ALARM fire   | alarm_id=%d | %s | %s",
-                                alarm.id,
-                                alarm.target_name or alarm.target_id,
-                                alarm.user_token[-8:],
-                            )
-                            _send_push_notification(
-                                push_token=alarm.user_token,
-                                title=result["title"],
-                                body=result["body"],
-                                sound_channel="classic_alarm",
-                                alert_type=alarm.alert_type or "alarm",
-                            )
-                            with Session(engine) as session:
-                                db_row = session.get(Alarm, alarm.id)
-                                if db_row:
-                                    db_row.is_active = False
-                                    session.commit()
-                        elif result is None:
-                            log.info("ALARM EXPIRED   | alarm_id=%d | %s | condition never met | ...%s",
-                                     alarm.id, alarm.target_name or alarm.target_id, alarm.user_token[-8:])
-                            with Session(engine) as session:
-                                db_row = session.get(Alarm, alarm.id)
-                                if db_row:
-                                    db_row.is_active = False
-                                    session.commit()
-                    except Exception as alarm_err:
-                        log.error("Poller error alarm %d: %s", alarm.id, alarm_err)
+                        log.info(
+                            "POLLER ALARM fire   | alarm_id=%d | %s | %s",
+                            alarm.id,
+                            alarm.target_name or alarm.target_id,
+                            alarm.user_token[-8:],
+                        )
+                        _send_push_notification(
+                            push_token=alarm.user_token,
+                            title=result["title"],
+                            body=result["body"],
+                            sound_channel="classic_alarm",
+                            alert_type=alarm.alert_type or "alarm",
+                        )
+                        with Session(engine) as session:
+                            db_row = session.get(Alarm, alarm.id)
+                            if db_row:
+                                db_row.is_active = False
+                                session.commit()
+                    elif result is None:
+                        log.info("ALARM EXPIRED   | alarm_id=%d | %s | condition never met | ...%s",
+                                 alarm.id, alarm.target_name or alarm.target_id, alarm.user_token[-8:])
+                        with Session(engine) as session:
+                            db_row = session.get(Alarm, alarm.id)
+                            if db_row:
+                                db_row.is_active = False
+                                session.commit()
+                except Exception as alarm_err:
+                    log.error("Poller error alarm %d: %s", alarm.id, alarm_err)
 
             # NOTE: Favorite players and teams are monitored exclusively by the
             # background radar (monitor.py _run_radar_tick) which has its own
@@ -1453,12 +1452,11 @@ async def _alarm_poller() -> None:
         except Exception as exc:
             log.error("Poller: cycle error – %s", exc)
 
-        # Dynamic sleep: back off when there is nothing live to watch.
-        # When no live games are detected, sleep until 2 min before the next
-        # scheduled game (across all leagues the active alarms care about).
-        # Fall back to 5-min polling if no upcoming game is found in the feed.
-        if any(events_by_group.values()):
-            await asyncio.sleep(60)    # live games → 1 min
+        # Dynamic sleep: back off when there is no alarm to watch.
+        # Otherwise sleep until 2 min before the next scheduled game (across all
+        # leagues the active alarms care about).
+        if alarms_by_league:
+            await asyncio.sleep(60)
         else:
             alarm_leagues = list({alarm.league or "nba" for alarm in alarms}) if alarms else None
             nxt = await asyncio.to_thread(next_game_start, alarm_leagues)

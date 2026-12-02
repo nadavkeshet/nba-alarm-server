@@ -1,7 +1,7 @@
 """One cycle of _alarm_poller against a real (in-memory SQLite) alarms table.
 
-The core scaling property: scoreboards are fetched once per (date, league),
-not once per alarm, no matter how many users watch the same games.
+The core scaling property: games are fetched once per league, not once per
+alarm, no matter how many users watch the same games.
 """
 from __future__ import annotations
 
@@ -46,15 +46,15 @@ def poller(monkeypatch):
 
     env = {"scoreboards": {}, "fetches": [], "summary_fetches": [], "pushes": []}
 
-    def fake_scoreboard(date_str, league):
-        env["fetches"].append((date_str, league))
-        return env["scoreboards"].get(league, [])
+    def fake_games(league):
+        env["fetches"].append(league)
+        return {g["id"]: g for g in env["scoreboards"].get(league, [])}
 
     def fake_summary(game_id):
         env["summary_fetches"].append(game_id)
         return None
 
-    monkeypatch.setattr(main, "get_games_for_date", fake_scoreboard)
+    monkeypatch.setattr(main, "get_games_by_id", fake_games)
     monkeypatch.setattr(main, "_fetch_game_summary", fake_summary)
     monkeypatch.setattr(main, "_send_push_notification", lambda **kw: env["pushes"].append(kw))
     monkeypatch.setattr(main, "_get_user_language_from_db", lambda token: "en")
@@ -108,7 +108,7 @@ def test_one_scoreboard_fetch_per_league_not_per_alarm(poller):
 
     poller["run_cycle"]()
 
-    assert sorted(poller["fetches"]) == sorted([(_eastern(), "nba"), (_eastern(), "euroleague")])
+    assert sorted(poller["fetches"]) == ["euroleague", "nba"]
 
 
 def test_close_game_alarms_fire_and_deactivate(poller):
