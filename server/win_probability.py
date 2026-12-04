@@ -60,11 +60,3 @@ def win_prob_from_snapshot(odds_snap: dict | None) -> tuple[float, float, float]
     return implied_probs_1x2(
         _first(odds, _HOME_KEYS), _first(odds, _DRAW_KEYS), _first(odds, _AWAY_KEYS)
     )
-
-
-def lead_prob(probs: tuple[float, float, float] | None) -> float | None:
-    """The favorite's win probability = max(p_home, p_away). High when decided,
-    ~0.4 in a true coin-flip."""
-    if not probs:
-        return None
-    return max(probs[0], probs[2])

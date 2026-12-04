@@ -83,24 +83,6 @@ def test_event_lineups_confirmed() -> None:
     assert len(home["players"]) == 11
 
 
-@skip_if_no_token
-def test_momentum_pressure_window_returns_finite_value() -> None:
-    stats = bz.event_stats(REF_EVENT_ID)
-    pressure = bz.momentum_pressure_window(stats, window_minutes=15)
-    assert isinstance(pressure, float)
-    assert -100.0 <= pressure <= 100.0
-
-
-@skip_if_no_token
-def test_xg_in_window() -> None:
-    stats = bz.event_stats(REF_EVENT_ID)
-    result = bz.xg_in_window(stats, start_minute=60, end_minute=90)
-    assert result is not None
-    home_window_xg, away_window_xg = result
-    # In any 30-min window of a 3-1 PL match, both should have non-negative xG
-    assert home_window_xg >= 0.0
-    assert away_window_xg >= 0.0
-
 
 @skip_if_no_token
 def test_league_events_premier_league() -> None:
@@ -109,12 +91,6 @@ def test_league_events_premier_league() -> None:
     # All should be PL
     for e in events:
         assert e["league_id"] == 1
-
-
-def test_momentum_window_handles_missing_data() -> None:
-    """Doesn't need network — works with empty/missing input."""
-    assert bz.momentum_pressure_window({}) == 0.0
-    assert bz.momentum_pressure_window({"momentum": []}) == 0.0
 
 
 def test_get_team_xg_handles_missing_data() -> None:

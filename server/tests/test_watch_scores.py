@@ -17,7 +17,6 @@ def test_win_probability():
     assert pp is not None and abs(sum(pp) - 1.0) < 1e-9, pp
     assert wp.win_prob_from_snapshot({}) is None
     assert wp.win_prob_from_snapshot(None) is None
-    assert round(wp.lead_prob(pp), 3) == round(max(pp[0], pp[2]), 3)
 
 
 def test_drama_odds():
