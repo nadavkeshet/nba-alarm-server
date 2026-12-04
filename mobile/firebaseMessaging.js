@@ -7,7 +7,7 @@
  *
  * Flow:
  *   FCM data-only message arrives
- *     ├─ App FOREGROUND  → messaging().onMessage() in index.tsx handles it
+ *     ├─ App FOREGROUND  → messaging().onMessage() in hooks/use-alarm-startup.ts handles it
  *     ├─ App BACKGROUND  → setBackgroundMessageHandler below → Notifee displays it
  *     └─ App KILLED      → setBackgroundMessageHandler below → Notifee displays it (headless JS)
  */

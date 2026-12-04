@@ -2,9 +2,9 @@
  * alarmSoundHandler.ts
  *
  * Shared module so _layout.tsx can trigger stopAlarmSound()
- * defined inside index.tsx without prop-drilling or context.
+ * defined in hooks/use-alarm-startup.ts without prop-drilling or context.
  *
- * index.tsx registers the handler once on mount.
+ * useAlarmStartup registers the handler once on mount.
  * _layout.tsx calls triggerStop() when DISMISS is pressed.
  */
 
