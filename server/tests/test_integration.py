@@ -17,7 +17,6 @@ is skipped unless RUN_DEV_INTEGRATION is set.
 from __future__ import annotations
 
 import os
-import time
 import uuid
 import requests
 import pytest
@@ -166,7 +165,7 @@ def test_football_team_delete():
 
 
 def test_football_team_delete_not_found():
-    r = delete(f"/soccer/favorites/teams/nonexistent_xyz", user_token=FOOTBALL_TOKEN)
+    r = delete("/soccer/favorites/teams/nonexistent_xyz", user_token=FOOTBALL_TOKEN)
     assert r.status_code == 404
 
 
@@ -233,7 +232,7 @@ def test_football_player_delete():
 
 
 def test_football_player_delete_not_found():
-    r = delete(f"/soccer/favorites/players/nonexistent_xyz", user_token=FOOTBALL_TOKEN)
+    r = delete("/soccer/favorites/players/nonexistent_xyz", user_token=FOOTBALL_TOKEN)
     assert r.status_code == 404
 
 

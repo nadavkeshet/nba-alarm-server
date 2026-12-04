@@ -49,7 +49,6 @@ def _with_hebrew(fn):
 from score365_soccer_adapter import (
     BSD_COMPETITION_IDS,
     PRIMARY_SOURCE,
-    _COMPETITION_MAP,
 )
 
 logger = logging.getLogger(__name__)

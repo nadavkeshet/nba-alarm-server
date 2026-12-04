@@ -29,7 +29,6 @@ def bsd_for_365(s365_id: str) -> str | None:
 def s365_for_bsd(bsd_id: str) -> str | None:
     return _BSD_TO_365.get(str(bsd_id))
 
-import time as _time
 
 # BSD-primary basketball leagues whose teams we enumerate for name-merge.
 _BSD_LEAGUE_SLUGS = ("euroleague", "eurocup", "bcl")

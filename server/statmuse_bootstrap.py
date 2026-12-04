@@ -203,7 +203,7 @@ def run(players: list[dict], delay: float, label: str) -> None:
     print()
     print(f"DONE  ok={ok}  partial={partial}  failed={failed}")
     if wrong_player:
-        print(f"Wrong-player matches (need manual override):")
+        print("Wrong-player matches (need manual override):")
         for n in wrong_player:
             print(f"   - {n}")
 

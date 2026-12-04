@@ -31,7 +31,7 @@ import random
 import threading
 import time
 from collections import deque
-from typing import Any, Callable
+from typing import Callable
 
 import websocket  # websocket-client
 

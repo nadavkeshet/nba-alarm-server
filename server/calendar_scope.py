@@ -21,7 +21,6 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import soccer_source
-import basketball_source
 
 from concurrent.futures import ThreadPoolExecutor
 

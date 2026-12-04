@@ -15,7 +15,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from score365.client import Client365
-from score365.scraper import get_games_by_date, get_game_detail, extract_box_score, extract_players
+from score365.scraper import get_game_detail, extract_box_score
 import team_names_he
 
 log = logging.getLogger("nba_monitor")

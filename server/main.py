@@ -4,7 +4,6 @@ import logging
 import secrets
 import threading
 import time
-import requests
 from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,8 +12,7 @@ from typing import Optional
 log = logging.getLogger("nba_monitor")
 
 import team_names_he
-from i18n import (t_title, t_body_game, t_body_period_start, t_body_scoring,
-                  t_body_early_pts, t_body_triple_double, translate_game_name)
+from i18n import t_title, t_body_game, t_body_period_start
 
 from fastapi import FastAPI, Header, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,7 +38,6 @@ from monitor import (
     get_radar_status,
     # Token (in-memory only)
     save_push_token,
-    get_saved_push_token,
     # Notifications
     _send_push_notification,
     # Clock helper
@@ -4594,9 +4591,8 @@ def watch_scores(date: str = "", league: str = "nba", tz: Optional[str] = None):
     Returns: { "scores": { "DEN_SA": { "score": 8.8, ... }, ... } }
     Cached in-memory — subsequent requests are instant.
     """
-    from watch_score import calculate_watch_score_by_teams, calculate_watch_score_bsd
+    from watch_score import calculate_watch_score_by_teams
     from monitor import _eastern_today
-    from concurrent.futures import ThreadPoolExecutor
     game_date = date if date else _eastern_today()
     recent = _watch_date_is_recent(game_date)
 

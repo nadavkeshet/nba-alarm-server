@@ -19,9 +19,8 @@ import logging
 import threading
 from datetime import datetime, timedelta, timezone
 from i18n import (t_title, t_body_game, t_body_period_start, t_body_scoring,
-                  t_body_early_pts, t_body_triple_double, t_body_test,
-                  t_body_historic_scoring, t_body_historic_threes, t_body_quad,
-                  translate_game_name, period_label as i18n_period_label)
+                  t_body_early_pts, t_body_triple_double,
+                  t_body_historic_scoring, t_body_historic_threes, t_body_quad)
 
 import firebase_admin
 from firebase_admin import credentials, messaging as fb_messaging

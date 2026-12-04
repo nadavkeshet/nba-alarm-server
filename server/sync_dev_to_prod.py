@@ -20,7 +20,6 @@ import sys
 from typing import Iterable
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
 
 
 # ── Config ────────────────────────────────────────────────────────────────────

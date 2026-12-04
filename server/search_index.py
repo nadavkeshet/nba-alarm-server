@@ -15,7 +15,6 @@ from __future__ import annotations
 import re
 import threading
 import unicodedata
-from typing import Any
 
 import bb_team_crosswalk as _bx
 import team_names_he
