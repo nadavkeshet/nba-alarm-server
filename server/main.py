@@ -63,6 +63,7 @@ from monitor import (
     hydrate_fired_alerts,
     # Dedup (shared with radar so poller and radar never double-fire)
     _fire_once,
+    _alert_day,
     # Test-only: direct player monitoring thread
     start_player_monitoring_job,
 )
@@ -859,8 +860,9 @@ def _load_fired_alerts_from_db() -> None:
     if engine is None:
         return
     try:
-        # Use Eastern time so the prefix never changes mid-game (games end before 7am ET)
-        today_prefix = (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y%m%d")
+        # The alert day, so a restart after Eastern midnight still remembers
+        # what a late game already sent (see monitor._ALERT_DAY_ROLLOVER).
+        today_prefix = _alert_day()
         with Session(engine) as session:
             rows = session.query(FiredAlertDB).all()
             today_keys  = {r.key for r in rows if r.key.startswith(today_prefix)}

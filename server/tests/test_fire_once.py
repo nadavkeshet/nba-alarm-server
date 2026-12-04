@@ -72,10 +72,12 @@ def test_day_does_not_roll_over_mid_game(ledger, monkeypatch):
     assert monitor._fire_once("g1_game_q4", "userA") is False
 
 
-def test_next_eastern_day_starts_a_fresh_ledger(ledger, monkeypatch):
-    _freeze(monkeypatch, "2026-11-22T04:59:00")   # 23:59 Eastern, Nov 21
+def test_next_alert_day_starts_a_fresh_ledger(ledger, monkeypatch):
+    # The alert day rolls over at 08:00 UTC (03:00 Eastern), not at Eastern
+    # midnight: see tests/test_radar_past_midnight.py.
+    _freeze(monkeypatch, "2026-11-22T07:59:00")   # 02:59 Eastern, Nov 22
     assert monitor._fire_once("g1_game_q4", "userA") is True
-    _freeze(monkeypatch, "2026-11-22T05:01:00")   # 00:01 Eastern, Nov 22
+    _freeze(monkeypatch, "2026-11-22T08:01:00")   # 03:01 Eastern, Nov 22
     assert monitor._fire_once("g1_game_q4", "userA") is True
 
 

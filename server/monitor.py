@@ -259,19 +259,32 @@ def _deactivate_db_alarm_for(target_id: str) -> None:
             log.warning("DB alarm deactivation failed for %s: %s", target_id, exc)
 
 
+# The alert day picks which games the radar scans and how long a fired alert
+# stays deduplicated. It rolls over at 08:00 UTC (03:00 New York in winter,
+# 10:00 Israel), when no tracked game is live. Outside 05:00-08:00 UTC it is
+# the same date as the Eastern day. Rolling over at Eastern midnight instead
+# cut a 10 pm ET tip-off off the radar mid-fourth-quarter, and forgot the
+# alerts it had already sent.
+_ALERT_DAY_ROLLOVER = timedelta(hours=8)
+
+
+def _alert_day() -> str:
+    """Current alert day as YYYYMMDD (see _ALERT_DAY_ROLLOVER)."""
+    return (datetime.now(timezone.utc) - _ALERT_DAY_ROLLOVER).strftime("%Y%m%d")
+
+
 def _fire_once(key: str, token: str = "") -> bool:
     """
     Returns True (and marks the key) the first time it is called for this key
-    on the current Eastern date.  Returns False on all subsequent calls today.
+    on the current alert day.  Returns False on all subsequent calls that day.
     token is included in the key so different users never block each other.
 
-    Uses Eastern time (UTC-5) so the date never rolls over mid-game — NBA
-    games end well before 7am ET, which is when the Eastern date changes.
+    The alert day never rolls over mid-game: see _ALERT_DAY_ROLLOVER.
 
     On first fire: persists the key to the DB (via callback) so the dedup
     state survives a server restart mid-game — no duplicate wake-ups.
     """
-    today    = (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y%m%d")
+    today    = _alert_day()
     full_key = f"{today}_{token}_{key}" if token else f"{today}_{key}"
     with _FIRED_LOCK:
         if full_key in _FIRED_ALERTS:
@@ -1256,8 +1269,8 @@ def _run_radar_tick_for_user(
 
 
 def _prune_fired_alerts() -> None:
-    """Remove dedup keys from previous Eastern days to prevent unbounded memory growth."""
-    today = (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y%m%d")
+    """Remove dedup keys from previous alert days to prevent unbounded memory growth."""
+    today = _alert_day()
     with _FIRED_LOCK:
         stale = {k for k in _FIRED_ALERTS if not k.startswith(today)}
         _FIRED_ALERTS.difference_update(stale)
@@ -1315,7 +1328,9 @@ def _run_radar_tick(users: list[dict]) -> bool:
     if not needed_leagues:
         return False
 
-    today = _eastern_today()
+    # The alert day, not the Eastern day: a late game that crosses Eastern
+    # midnight must stay on the radar until it ends.
+    today = _alert_day()
     events_by_league: dict[str, list[dict]] = {}
     for league in needed_leagues:
         try:
