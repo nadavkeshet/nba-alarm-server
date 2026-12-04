@@ -1649,6 +1649,15 @@ def _seed_soccer_search_index() -> None:
 _SYNC_THREAD_LIMIT = int(os.environ.get("SYNC_THREAD_LIMIT", "96"))
 
 
+def _ensure_radar_running() -> None:
+    """Start the basketball radar thread unless it is already running.
+
+    start_radar_job checks a lock and returns at once if a radar loop is
+    alive, so this is safe to call from every request that may need it.
+    """
+    threading.Thread(target=start_radar_job, daemon=True).start()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # ── Startup ──
@@ -1680,7 +1689,7 @@ async def lifespan(_app: FastAPI):
     # (re)deploy never hits a fully cold upstream cascade.
     threading.Thread(target=_prewarm_feed_cache, daemon=True).start()
     # Radar reads all users directly from DB — always start it
-    threading.Thread(target=start_radar_job, daemon=True).start()
+    _ensure_radar_running()
     # v3 soccer radar (event-driven). Wired with our existing FCM helper + dedup.
     try:
         import soccer_monitor
@@ -1953,7 +1962,7 @@ async def start_alarm(req: AlarmRequest):
             log.error("start_alarm DB write failed: %s", exc)
     log.info("ALARM REGISTERED | game=%s | diff<=%d Q%d+ | monitor_id=%s | ...%s",
              req.game_name, req.max_diff, req.start_quarter, monitor_game_id, req.push_token[-8:])
-    threading.Thread(target=start_radar_job, daemon=True).start()
+    _ensure_radar_running()
     return {
         "status":        "monitoring_started",
         "game":          req.game_name,
@@ -2039,7 +2048,7 @@ async def start_player_alarm(req: PlayerAlarmRequest):
             log.error("start_player_alarm DB write failed: %s", exc)
     log.info("ALARM REGISTERED | player=%s | %s threshold=%d | ...%s",
              req.player_name, req.condition, req.pts_threshold, req.push_token[-8:])
-    threading.Thread(target=start_radar_job, daemon=True).start()
+    _ensure_radar_running()
     return {
         "status":    "player_monitoring_started",
         "game":      req.game_name,
@@ -2117,14 +2126,10 @@ class RadarRequest(BaseModel):
     sound_channel: str = "classic_alarm"
 
 
-def _maybe_start_radar() -> None:
-    threading.Thread(target=start_radar_job, daemon=True).start()
-
-
 @app.post("/start-radar")
 def start_radar(req: RadarRequest):
     save_push_token(req.push_token, req.sound_channel)
-    threading.Thread(target=start_radar_job, daemon=True).start()
+    _ensure_radar_running()
     return {"status": "radar_started"}
 
 
@@ -2299,7 +2304,7 @@ def update_global_radar(req: GlobalRadarSettings):
         except Exception as exc:
             log.error("DB: update_global_radar failed – %s", exc)
     if req.enabled:
-        _maybe_start_radar()
+        _ensure_radar_running()
     return {"status": "updated", "GlobalGameRadar": {
         "enabled": req.enabled, "max_diff": req.max_diff,
         "start_quarter": req.start_quarter, "alert_type": req.alert_type,
@@ -2357,7 +2362,7 @@ def upsert_team(req: FavoriteTeam):
                 session.commit()
         except Exception as exc:
             log.error("DB: upsert_team failed – %s", exc)
-    _maybe_start_radar()
+    _ensure_radar_running()
     return {"status": "updated"}
 
 
@@ -2414,7 +2419,7 @@ def upsert_league(req: FavoriteLeague):
                 session.commit()
         except Exception as exc:
             log.error("DB: upsert_league failed – %s", exc)
-    _maybe_start_radar()
+    _ensure_radar_running()
     return {"status": "updated"}
 
 
@@ -2487,7 +2492,7 @@ def upsert_player(req: FavoritePlayer):
                 session.commit()
         except Exception as exc:
             log.error("DB: upsert_player failed – %s", exc)
-    _maybe_start_radar()
+    _ensure_radar_running()
     return {"status": "updated"}
 
 
@@ -2553,7 +2558,7 @@ def update_historical(req: HistoricalSettings):
         },
     }
     if req.enabled:
-        _maybe_start_radar()
+        _ensure_radar_running()
     return {"status": "updated", "HistoricalMode": hist_mode}
 
 
@@ -2638,7 +2643,7 @@ def register_token(req: RegisterTokenRequest):
                 session.commit()
         except Exception as exc:
             log.error("DB: register-token sound_channel save failed – %s", exc)
-    threading.Thread(target=start_radar_job, daemon=True).start()
+    _ensure_radar_running()
     return {"status": "token_registered", "push_token": req.push_token}
 
 
