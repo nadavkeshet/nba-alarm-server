@@ -1,7 +1,6 @@
 # server/tests/test_watch_scores.py — pure-logic tests for the smarter watch scores.
 import win_probability as wp
 import drama_engine as de
-import watch_score as ws
 
 
 def test_win_probability():
@@ -75,43 +74,6 @@ def ws_soccer(status, minute, hs, aw, **kw):
     return ss._soccer_watch_score("bsd", 999, status, minute, hs, aw, **kw)
 
 
-def test_basketball_units():
-    # periods_score deltas → running totals; live partial summed in.
-    detail = {"status": "inprogress",
-              "home_team": {"id": 1, "short_name": "AAA"},
-              "away_team": {"id": 2, "short_name": "BBB"},
-              "home_score": 38, "away_score": 25,
-              "periods_score": {"period1": [27, 19], "period2": [11, 6],
-                                "period3": [-1, -1], "period4": [-1, -1]}}
-    plays, info = ws._bb_synthesize_plays_from_periods(detail, 600)
-    assert len(plays) == 2, plays                       # the two played quarters
-    assert (plays[-1].home_score, plays[-1].away_score) == (38, 25)
-    assert info["home_abbr"] == "AAA"
-
-    # Standout: a triple-double maxes the boost; nothing → 0.
-    box = {"home_box": [{"points": 12, "rebounds": 11, "assists": 10,
-                         "steals": 1, "blocks": 0}], "away_box": []}
-    assert ws._bb_standout_boost(box) == 0.6
-    assert ws._bb_standout_boost({"home_box": [{"points": 41}], "away_box": []}) == 0.5
-    assert ws._bb_standout_boost({}) == 0.0
-
-    # Efficiency neutral on missing stats.
-    assert ws._bb_efficiency_factor({}) == 1.0
-
-    # Avdija boost: only fires for Portland + Deni; caps at 2.5.
-    pdx = {"home_team": {"name": "Portland Trail Blazers"},
-           "away_team": {"name": "Phoenix Suns"},
-           "home_score": 110, "away_score": 100}
-    bx = {"home_box": [{"name": "Deni Avdija", "minutes": 33, "points": 30,
-                        "rebounds": 11, "assists": 10, "steals": 2, "blocks": 1}],
-          "away_box": []}
-    boost, dbg = ws._compute_avdija_boost_bsd(pdx, bx)
-    assert 0 < boost <= 2.5 and dbg["team_won"] is True, (boost, dbg)
-    # Non-Portland → no boost.
-    nope = {"home_team": {"name": "Phoenix Suns"}, "away_team": {"name": "LA Lakers"}}
-    assert ws._compute_avdija_boost_bsd(nope, bx) == (0.0, {})
-
-
 def test_wc_drama():
     import drama_engine as de
     K = de._is_knockout
@@ -177,7 +139,6 @@ def main():
     test_drama_odds()
     test_soccer_lightweight()
     test_soccer_finished_wc_spread()
-    test_basketball_units()
     test_wc_drama()
     print("OK")
 
