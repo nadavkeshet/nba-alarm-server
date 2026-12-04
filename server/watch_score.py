@@ -616,7 +616,7 @@ def _compute_avdija_boost(game_id: int, result: WatchScoreResult) -> tuple[float
             if any(p in name for p in _DENI_NAME_PATTERNS):
                 vals = ath.get("stats", []) or []
                 if len(vals) == len(_AVDIJA_STAT_NAMES):
-                    deni_stats = dict(zip(_AVDIJA_STAT_NAMES, vals))
+                    deni_stats = dict(zip(_AVDIJA_STAT_NAMES, vals, strict=True))
                 deni_team_id = team_id
                 break
         if deni_stats is not None:

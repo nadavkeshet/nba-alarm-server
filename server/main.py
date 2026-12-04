@@ -1153,7 +1153,7 @@ def _player_pts_from_summary(summary: dict, player_id: str) -> int | None:
                 names = stats_group.get("names", [])
                 for entry in stats_group.get("athletes", []):
                     if str(entry.get("athlete", {}).get("id")) == str(player_id):
-                        raw = dict(zip(names, entry.get("stats", [])))
+                        raw = dict(zip(names, entry.get("stats", []), strict=False))
                         return int(raw.get("PTS", 0) or 0)
     except Exception:
         pass
@@ -1168,7 +1168,7 @@ def _player_stats_from_summary(summary: dict, player_id: str) -> dict[str, int]:
                 names = stats_group.get("names", [])
                 for entry in stats_group.get("athletes", []):
                     if str(entry.get("athlete", {}).get("id")) == str(player_id):
-                        raw = dict(zip(names, entry.get("stats", [])))
+                        raw = dict(zip(names, entry.get("stats", []), strict=False))
                         return {k: int(raw.get(k, 0) or 0) for k in ("PTS", "REB", "AST", "STL", "BLK")}
     except Exception:
         pass
@@ -3525,7 +3525,7 @@ def soccer_match_lineups(canonical_id: str):
         try:
             event_id = int(canonical_id[4:])
         except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid canonical_id format")
+            raise HTTPException(status_code=400, detail="Invalid canonical_id format") from None
         import bzzoiro_adapter as _bsd_soccer
         result = _bsd_soccer.event_lineups(event_id)
         if result is None:
@@ -3548,7 +3548,7 @@ def soccer_match_lineups(canonical_id: str):
         try:
             event_id = int(canonical_id[5:])
         except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid canonical_id format")
+            raise HTTPException(status_code=400, detail="Invalid canonical_id format") from None
         import soccer_source as _ss
         result = _ss.get_365_lineups(event_id)
         if result is None:
@@ -3624,7 +3624,7 @@ def soccer_league_standings(slug: str):
             raw = _bsd_soccer.league_standings(league_id)
         except Exception as exc:
             log.warning("soccer standings error for %s: %s", slug, exc)
-            raise HTTPException(status_code=503, detail="Standings temporarily unavailable")
+            raise HTTPException(status_code=503, detail="Standings temporarily unavailable") from exc
         if raw is None:
             raise HTTPException(status_code=503, detail="Standings temporarily unavailable")
         return _normalize_soccer_standings(raw, league_id)
@@ -3639,7 +3639,7 @@ def soccer_league_standings(slug: str):
             result = soccer_league_standings_table(comp_id)
         except Exception as exc:
             log.warning("365 soccer standings error for %s: %s", slug, exc)
-            raise HTTPException(status_code=503, detail="Standings temporarily unavailable")
+            raise HTTPException(status_code=503, detail="Standings temporarily unavailable") from exc
         if result is not None:
             return result
     raise HTTPException(status_code=404, detail=f"No standings for league '{slug}'")
@@ -4696,7 +4696,7 @@ def game_summary(gameId: str, date: Optional[str] = None, league: Optional[str] 
                 players_out = []
                 for ath in section.get("statistics", [{}])[0].get("athletes", []):
                     vals = ath.get("stats", [])
-                    stats_dict = dict(zip(stat_names, vals)) if len(vals) == len(stat_names) else {}
+                    stats_dict = dict(zip(stat_names, vals, strict=True)) if len(vals) == len(stat_names) else {}
                     players_out.append({
                         "id":      ath.get("athlete", {}).get("id", ""),
                         "name":    ath.get("athlete", {}).get("displayName", ""),

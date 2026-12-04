@@ -524,7 +524,7 @@ def _fetch_player_stats(game_id: str, player_id: str) -> dict | None:
                 names = stats_group.get("names", [])
                 for entry in stats_group.get("athletes", []):
                     if str(entry.get("athlete", {}).get("id", "")) == str(player_id):
-                        return dict(zip(names, entry.get("stats", [])))
+                        return dict(zip(names, entry.get("stats", []), strict=False))
     except Exception as exc:
         log.warning("Player stats fetch failed: %s", exc)
     return None
@@ -887,7 +887,7 @@ def start_player_monitoring_job(
             triggered  = True
             notif_body = f"[TEST] {t_body_early_pts(player_name, pts, quarter, game_name, _lang)}"
         elif condition == "triple_double" and _check_triple_double(pts, reb, ast, stl, blk):
-            hot        = [f"{c} {v}" for c, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk]) if v >= 9]
+            hot        = [f"{c} {v}" for c, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 9]
             triggered  = True
             notif_body = f"[TEST] {t_body_triple_double(player_name, ' / '.join(hot), game_name, _lang)}"
 
@@ -977,7 +977,7 @@ def start_player_monitoring_job(
                 notif_body = t_body_early_pts(player_name, pts, quarter, game_name, _lang)
             elif condition == "triple_double" and _check_triple_double(pts, reb, ast, stl, blk) \
                     and not (quarter >= 4 and _clock_minutes_remaining(event) <= 3):
-                hot        = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk]) if v >= 9]
+                hot        = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 9]
                 triggered  = True
                 title_key  = "triple_double"
                 notif_body = t_body_triple_double(player_name, ' / '.join(hot), game_name, _lang)
@@ -1176,7 +1176,7 @@ def _run_radar_tick_for_user(
                     athlete     = entry.get("athlete", {})
                     player_id   = str(athlete.get("id", ""))
                     player_name = athlete.get("displayName", "?")
-                    raw         = dict(zip(names, entry.get("stats", [])))
+                    raw         = dict(zip(names, entry.get("stats", []), strict=False))
 
                     pts    = int(raw.get("PTS",  0) or 0)
                     reb    = int(raw.get("REB",  0) or 0)
@@ -1221,7 +1221,7 @@ def _run_radar_tick_for_user(
                         clock_mins_td = _clock_minutes_remaining(event)
                         if td_watch and _check_triple_double(pts, reb, ast, stl, blk) \
                                 and not (quarter >= 4 and clock_mins_td <= 3):
-                            hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk]) if v >= 9]
+                            hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 9]
                             if _fire_once(f"{game_id}_{player_id}_triple_double", token):
                                 _send_push_notification(
                                     push_token=push_token,
@@ -1258,7 +1258,7 @@ def _run_radar_tick_for_user(
                         clock_mins_quad = _clock_minutes_remaining(event)
                         cats_at_8 = sum(1 for v in [pts, reb, ast, stl, blk] if v >= 8)
                         if cats_at_8 >= 4 and not (quarter >= 4 and clock_mins_quad <= 3):
-                            hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk]) if v >= 8]
+                            hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 8]
                             if _fire_once(f"{game_id}_{player_id}_quad", token):
                                 _send_push_notification(
                                     push_token=push_token,
