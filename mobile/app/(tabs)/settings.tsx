@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import messaging from '@react-native-firebase/messaging';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ALARM_SOUND_KEY } from '../../constants/storage-keys';
 import notifee, { AndroidImportance } from '@notifee/react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTheme, type AppColors } from '../../context/ThemeContext';
@@ -34,7 +35,6 @@ const ALARM_SOUNDS = [
   { id: 'morningjoy',    label: 'Morning Joy'    },
 ] as const;
 
-const SOUND_KEY = 'nba_alarm_sound';
 
 // ─── SettingsScreen ───────────────────────────────────────────────────────────
 
@@ -67,7 +67,7 @@ export default function SettingsScreen() {
   }, []);
 
   useEffect(() => {
-    AsyncStorage.getItem(SOUND_KEY).then(s => {
+    AsyncStorage.getItem(ALARM_SOUND_KEY).then(s => {
       const v = s ?? 'classic_alarm';
       setSavedSound(v);
       setPendingSound(v);
@@ -96,7 +96,7 @@ export default function SettingsScreen() {
   const saveAlarmSound = async () => {
     NativeModules.AlarmChannel?.stopAlarmSound();
     setPreviewingSound(null);
-    await AsyncStorage.setItem(SOUND_KEY, pendingSound);
+    await AsyncStorage.setItem(ALARM_SOUND_KEY, pendingSound);
     setSavedSound(pendingSound);
     await notifee.deleteChannel('classic_alarm').catch(() => {});
     await notifee.createChannel({

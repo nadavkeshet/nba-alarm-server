@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { FCM_TOKEN_KEY } from '../../constants/storage-keys';
 import messaging from '@react-native-firebase/messaging';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -311,7 +312,7 @@ export default function ActiveScreen() {
     if (tokenRef.current) return tokenRef.current;
     // Fast path: token is already stored in AsyncStorage by _layout.tsx on registration
     try {
-      const stored = await AsyncStorage.getItem('nba_fcm_token');
+      const stored = await AsyncStorage.getItem(FCM_TOKEN_KEY);
       if (stored) { tokenRef.current = stored; return stored; }
     } catch {}
     // Slow path: ask Firebase (first launch before token is stored)

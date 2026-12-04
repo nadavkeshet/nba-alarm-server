@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -186,7 +187,7 @@ async function fetchBballGames(leagueId: string, date: string): Promise<FeedBbal
 // ── Cache ─────────────────────────────────────────────────────────────────────
 
 const FEED_CACHE_KEY   = 'feed_cache_v3';
-const SPORTS_CACHE_KEY = 'sports_cache_v2';
+const FOOTBALL_BROWSE_CACHE_KEY = 'football_browse_cache_v2';
 
 interface FeedCache { dateGroups: DateGroup[]; followKey: string; savedAt: number; }
 
@@ -761,7 +762,7 @@ function SearchFollowsModal({
     // Other football leagues: use standings-based cache persisted to AsyncStorage.
     // sports_cache_v2 is intentionally NOT used here — it only contains teams with
     // matches in the current date window (e.g. only 10 WC teams for day 1-3).
-    AsyncStorage.getItem('football_browse_cache_v2').then(raw => {
+    AsyncStorage.getItem(FOOTBALL_BROWSE_CACHE_KEY).then(raw => {
       if (!raw) return;
       try {
         const saved = JSON.parse(raw) as Record<string, SearchTeam[]>;
@@ -771,7 +772,7 @@ function SearchFollowsModal({
     }).catch(() => {});
 
     // Basketball: all teams from the teams cache, keyed by league
-    AsyncStorage.getItem('all_teams_cache_v1').then(raw => {
+    AsyncStorage.getItem(ALL_TEAMS_CACHE_KEY).then(raw => {
       if (!raw) return;
       try {
         const teams: Array<{ id: string; name: string; logo: string | null; league?: string }> = JSON.parse(raw);
@@ -830,10 +831,10 @@ function SearchFollowsModal({
           browseTeamsCacheRef.current.set(browseLeague, teams);
           // Persist football browse teams to AsyncStorage for cold-start cache
           if (sport === 'football') {
-            AsyncStorage.getItem('football_browse_cache_v2').then(raw => {
+            AsyncStorage.getItem(FOOTBALL_BROWSE_CACHE_KEY).then(raw => {
               const existing = raw ? JSON.parse(raw) as Record<string, SearchTeam[]> : {};
               existing[browseLeague] = teams;
-              AsyncStorage.setItem('football_browse_cache_v2', JSON.stringify(existing)).catch(() => {});
+              AsyncStorage.setItem(FOOTBALL_BROWSE_CACHE_KEY, JSON.stringify(existing)).catch(() => {});
             }).catch(() => {});
           }
         }

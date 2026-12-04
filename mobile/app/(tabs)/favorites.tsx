@@ -4,6 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import messaging from '@react-native-firebase/messaging';
 import notifee, { AndroidImportance, AndroidVisibility } from '@notifee/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme, type AppColors } from '../../context/ThemeContext';
@@ -80,7 +81,6 @@ interface AppSettings {
 interface CachedPlayer { id: string; name: string; jersey: string; position: string }
 interface CachedTeam   { id: string; name: string; abbreviation: string; logo: string | null; players: CachedPlayer[]; league?: string }
 
-const TEAMS_CACHE_KEY    = 'all_teams_cache_v1';
 const SETTINGS_CACHE_KEY = 'fav_settings_cache_v1';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -305,7 +305,7 @@ export default function FavoritesScreen() {
 
   // ── Load basketball teams (with AsyncStorage cache for instant open) ──
   useEffect(() => {
-    AsyncStorage.getItem(TEAMS_CACHE_KEY)
+    AsyncStorage.getItem(ALL_TEAMS_CACHE_KEY)
       .then(raw => { if (raw) setAllTeams(JSON.parse(raw)); })
       .catch(() => {});
     fetch(`${SERVER_URL}/all-teams-and-players`)
@@ -313,14 +313,14 @@ export default function FavoritesScreen() {
       .then(resp => {
         const teams = resp.teams ?? [];
         setAllTeams(teams);
-        AsyncStorage.setItem(TEAMS_CACHE_KEY, JSON.stringify(teams)).catch(() => {});
+        AsyncStorage.setItem(ALL_TEAMS_CACHE_KEY, JSON.stringify(teams)).catch(() => {});
       })
       .catch(() => {});
   }, []);
 
   // ── Build soccer team cache + crest map + bb logo map from sports cache ─
   useEffect(() => {
-    AsyncStorage.getItem('sports_cache_v2').then(raw => {
+    AsyncStorage.getItem(SPORTS_CACHE_KEY).then(raw => {
       if (!raw) return;
       try {
         const cache = JSON.parse(raw);

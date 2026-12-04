@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
 import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ALL_TEAMS_CACHE_KEY, FCM_TOKEN_KEY } from '../constants/storage-keys';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme, type AppColors } from '../context/ThemeContext';
@@ -75,7 +76,6 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
 
 
   const loadRoster = async () => {
-    const TEAMS_CACHE_KEY = 'all_teams_cache_v1';
 
     const applyTeams = (allTeams: any[]) => {
       const lg = leagueId.toLowerCase();
@@ -96,7 +96,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
 
     // Show cached data instantly, then refresh in background
     try {
-      const raw = await AsyncStorage.getItem(TEAMS_CACHE_KEY);
+      const raw = await AsyncStorage.getItem(ALL_TEAMS_CACHE_KEY);
       if (raw) {
         applyTeams(JSON.parse(raw));
         setRosterLoading(false);
@@ -109,7 +109,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
         const data = await resp.json();
         const allTeams: any[] = data.teams || [];
         applyTeams(allTeams);
-        AsyncStorage.setItem(TEAMS_CACHE_KEY, JSON.stringify(allTeams)).catch(() => {});
+        AsyncStorage.setItem(ALL_TEAMS_CACHE_KEY, JSON.stringify(allTeams)).catch(() => {});
       }
     } catch {}
     setRosterLoading(false);
@@ -144,7 +144,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     setSaving(true);
     setSaveError(null);
     try {
-      const token = await AsyncStorage.getItem('nba_fcm_token').catch(() => null);
+      const token = await AsyncStorage.getItem(FCM_TOKEN_KEY).catch(() => null);
       if (!token) { setSaveError('Push token unavailable. Restart the app.'); setSaving(false); return; }
       const resp = await fetch(`${SERVER_URL}/start-alarm`, {
         method: 'POST',
@@ -186,7 +186,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     setSaving(true);
     setSaveError(null);
     try {
-      const token = await AsyncStorage.getItem('nba_fcm_token').catch(() => null);
+      const token = await AsyncStorage.getItem(FCM_TOKEN_KEY).catch(() => null);
       if (!token) { setSaveError('Push token unavailable. Restart the app.'); setSaving(false); return; }
 
       const conditions: Array<{ condition: string; pts_threshold: number; quarter_deadline: number }> = [];

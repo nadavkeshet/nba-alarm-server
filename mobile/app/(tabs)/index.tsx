@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ALARM_SOUND_KEY, FCM_TOKEN_KEY } from '../../constants/storage-keys';
 import * as Haptics from 'expo-haptics';
 import messaging from '@react-native-firebase/messaging';
 import notifee, { AndroidImportance, AndroidCategory, AndroidVisibility } from '@notifee/react-native';
@@ -233,7 +234,7 @@ function GameCard({
 async function setupNotifee(): Promise<string | undefined> {
   try {
     if (Platform.OS === 'android') {
-      const savedSound = (await AsyncStorage.getItem('nba_alarm_sound').catch(() => null)) ?? 'classic_alarm';
+      const savedSound = (await AsyncStorage.getItem(ALARM_SOUND_KEY).catch(() => null)) ?? 'classic_alarm';
       // Notifee creates the base channel, then the native module overwrites it
       // with AudioAttributes.USAGE_ALARM so the sound plays even in vibrate mode.
       await notifee.deleteChannel(ALARM_CHANNEL).catch(() => {});
@@ -501,7 +502,7 @@ export default function HomeScreen() {
 
   // ── Alarm audio helpers (native MediaPlayer via AlarmChannelModule) ──
   const playAlarmSound = async () => {
-    const sound = (await AsyncStorage.getItem('nba_alarm_sound').catch(() => null)) ?? 'classic_alarm';
+    const sound = (await AsyncStorage.getItem(ALARM_SOUND_KEY).catch(() => null)) ?? 'classic_alarm';
     NativeModules.AlarmChannel?.startAlarmSound(sound);
   };
 
@@ -520,7 +521,7 @@ export default function HomeScreen() {
       if (!token) return;
       setExpoPushToken(token);
       // Persist token so _layout.tsx can read it as `old_token` when FCM rotates.
-      AsyncStorage.setItem('nba_fcm_token', token).catch(() => {});
+      AsyncStorage.setItem(FCM_TOKEN_KEY, token).catch(() => {});
       // Load favorites only after the token is known so we fetch the correct user's data.
       loadFavorites(token);
       const success = await sendTokenToServer(token);
@@ -547,7 +548,7 @@ export default function HomeScreen() {
     const unsubMessage = messaging().onMessage(async remoteMessage => {
       const data = remoteMessage.data ?? {};
       if (data.alert_type === 'alarm') {
-        const savedSound = (await AsyncStorage.getItem('nba_alarm_sound').catch(() => null)) ?? 'classic_alarm';
+        const savedSound = (await AsyncStorage.getItem(ALARM_SOUND_KEY).catch(() => null)) ?? 'classic_alarm';
         await notifee.displayNotification({
           title: String(data.title ?? 'NBA Alarm'),
           body:  String(data.body  ?? ''),

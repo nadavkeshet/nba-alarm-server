@@ -4,6 +4,7 @@ import messaging from '@react-native-firebase/messaging';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ALARM_SOUND_KEY, CONFETTI_PENDING_KEY, FCM_TOKEN_KEY } from '../constants/storage-keys';
 import * as Updates from 'expo-updates';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -110,7 +111,7 @@ export default function RootLayout() {
     // FCM token rotation — fires when the OS issues a new push token.
     const unsubTokenRefresh = messaging().onTokenRefresh(async (newToken) => {
       try {
-        const oldToken = await AsyncStorage.getItem('nba_fcm_token') ?? '';
+        const oldToken = await AsyncStorage.getItem(FCM_TOKEN_KEY) ?? '';
         await fetch(`${SERVER_URL}/register-token`, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -120,7 +121,7 @@ export default function RootLayout() {
             old_token:     oldToken,
           }),
         });
-        await AsyncStorage.setItem('nba_fcm_token', newToken);
+        await AsyncStorage.setItem(FCM_TOKEN_KEY, newToken);
       } catch {}
     });
 
@@ -145,7 +146,7 @@ export default function RootLayout() {
         return;
       }
       if (type === EventType.DELIVERED && detail.notification?.data?.alert_type === 'alarm') {
-        const savedSound = (await AsyncStorage.getItem('nba_alarm_sound').catch(() => null)) ?? 'classic_alarm';
+        const savedSound = (await AsyncStorage.getItem(ALARM_SOUND_KEY).catch(() => null)) ?? 'classic_alarm';
         NativeModules.AlarmChannel?.startAlarmSound(savedSound);
         return;
       }
@@ -160,9 +161,9 @@ export default function RootLayout() {
     // Also fires App.SessionEnded with duration on background/close.
     const appStateSub = AppState.addEventListener('change', async state => {
       if (state === 'active') {
-        const pending = await AsyncStorage.getItem('nba_confetti_pending');
+        const pending = await AsyncStorage.getItem(CONFETTI_PENDING_KEY);
         if (pending) {
-          await AsyncStorage.removeItem('nba_confetti_pending');
+          await AsyncStorage.removeItem(CONFETTI_PENDING_KEY);
           fireConfetti();
         }
       } else if (state === 'background') {

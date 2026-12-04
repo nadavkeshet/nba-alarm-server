@@ -38,6 +38,7 @@ import { tabHeaderTitle } from '../../constants/tokens';
 import { SERVER_URL } from '../../config';
 import { dateLabel, dateRange, localDateStr, todayStr } from '../../utils/dates';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -162,7 +163,6 @@ const DAYS_FORWARD      = 7;
 const DAYS_BACK_LOAD    = 7;
 const MAX_DAYS_BACK     = 30;
 
-const SPORTS_CACHE_KEY = 'sports_cache_v2';
 interface SportsCache { dateGroups: DateGroup[]; daysBack: number; savedAt: number; }
 
 export default function SportsScreen() {

@@ -20,6 +20,7 @@ import { createAlarm, getLineups, getTeamSquad } from '../services/soccer-servic
 import type { SoccerMatch, SoccerAlarmType, MatchLineups, LineupPlayer } from '../types/soccer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { FCM_TOKEN_KEY } from '../constants/storage-keys';
 
 // ── Alarm type definitions ─────────────────────────────────────────────────────
 
@@ -208,7 +209,7 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
     setSaveError(null);
     setIsSaving(true);
     try {
-      const userToken = await AsyncStorage.getItem('nba_fcm_token');
+      const userToken = await AsyncStorage.getItem(FCM_TOKEN_KEY);
       if (!userToken) throw new Error('No token');
 
       const matchName = `${match.home.name} vs ${match.away.name}`;
