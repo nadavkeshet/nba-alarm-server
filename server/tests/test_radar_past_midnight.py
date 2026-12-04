@@ -126,9 +126,9 @@ def test_restart_after_eastern_midnight_does_not_resend(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
     db._Base.metadata.create_all(engine)
     with Session(engine) as session:
-        session.add(main.FiredAlertDB(key="20261204_userA_401_fav_q4",
+        session.add(db.FiredAlertDB(key="20261204_userA_401_fav_q4",
                                       fired_at=datetime(2026, 12, 5, 4, 50, tzinfo=UTC)))
-        session.add(main.FiredAlertDB(key="20261203_userA_399_fav_q4",
+        session.add(db.FiredAlertDB(key="20261203_userA_399_fav_q4",
                                       fired_at=datetime(2026, 12, 4, 4, 50, tzinfo=UTC)))
         session.commit()
     monkeypatch.setattr(db, "engine", engine)
@@ -141,7 +141,7 @@ def test_restart_after_eastern_midnight_does_not_resend(monkeypatch):
 
     assert monitor._fire_once("401_fav_q4", "userA") is False
     with Session(engine) as session:
-        left = {row.key for row in session.query(main.FiredAlertDB).all()}
+        left = {row.key for row in session.query(db.FiredAlertDB).all()}
     assert left == {"20261204_userA_401_fav_q4"}
 
 
