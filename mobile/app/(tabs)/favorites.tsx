@@ -1,190 +1,74 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect } from '@react-navigation/native';
 import messaging from '@react-native-firebase/messaging';
-import notifee, { AndroidImportance, AndroidVisibility } from '@notifee/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-keys';
-import { Image } from 'expo-image';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTheme, type AppColors } from '../../context/ThemeContext';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
-  Animated,
   ActivityIndicator,
   FlatList,
-  SectionList,
   Modal,
-  NativeModules,
   ScrollView,
-  StyleSheet,
+  SectionList,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import Slider from '@react-native-community/slider';
 import { BasketballToggle } from '../../components/basketball-toggle';
-import { TeamBadge } from '../../components/TeamBadge';
 import { apiDelete, apiGet, apiPostJson } from '../../services/api';
 import { teamFullToHe } from '../../utils/teamNames';
 import { signal } from '../../utils/telemetry';
 import {
-  getFavorites,
-  upsertFavTeam,
-  deleteFavTeam as deleteSoccerFavTeam,
-  upsertFavPlayer,
-  deleteFavPlayer as deleteSoccerFavPlayer,
+  type SearchPlayer,
+  type SearchTeam,
+  type SquadPlayer,
   deleteFavCompetition,
-  upsertFavCompetition,
-  searchAll,
+  deleteFavPlayer as deleteSoccerFavPlayer,
+  deleteFavTeam as deleteSoccerFavTeam,
+  getFavorites,
   getStandings,
   getTeamSquad,
+  searchAll,
+  upsertFavCompetition,
+  upsertFavPlayer,
+  upsertFavTeam,
   upsertSoccerHistoric,
 } from '../../services/soccer-service';
 import { followTeam, unfollowTeam } from '../../services/follow-service';
-import type { SoccerFavoritesResponse, SoccerFavTeam, SoccerFavPlayer, SoccerFavCompetition, SoccerFollowConfig, SoccerHistoricPref, SoccerHistoricCategoryKey } from '../../types/soccer';
-import { SOCCER_HISTORIC_GROUPS } from '../../types/soccer';
+import {
+  SOCCER_HISTORIC_GROUPS,
+  type SoccerFavPlayer,
+  type SoccerFavTeam,
+  type SoccerFavoritesResponse,
+  type SoccerFollowConfig,
+  type SoccerHistoricCategoryKey,
+  type SoccerHistoricPref,
+} from '../../types/soccer';
 import { defaultFollowConfig, parseServerConfig } from '../../utils/followConfig';
-import type { SearchTeam, SearchPlayer, SquadPlayer } from '../../services/soccer-service';
 import { LeagueCatalog } from '../../services/league-catalog';
-import { WC2026_SEARCH_TEAMS, WC2026_TEAMS } from '../../data/wc2026-teams';
-import type { WcTeam } from '../../data/wc2026-teams';
+import { WC2026_SEARCH_TEAMS, WC2026_TEAMS, type WcTeam } from '../../data/wc2026-teams';
 import { HamburgerButton } from '../../components/drawer-menu';
-import { tabHeaderTitle } from '../../constants/tokens';
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface GlobalRadar      { enabled: boolean; max_diff: number; start_quarter: number; alert_type: string; leagues?: string[] }
-interface FavTeam          { team_id: string; team_name: string; league?: string; max_diff: number; start_quarter: number; alert_type: string; broadcast_only: boolean; notify_at_start?: boolean; paused?: boolean }
-interface FavPlayerEntry {
-  name:           string;
-  league?:        string;
-  total_pts:      number | null;
-  early_pts_q:    number | null;
-  early_pts:      number | null;
-  td_watch:       boolean;
-  alert_type:     string;
-  broadcast_only: boolean;
-  paused?:        boolean;
-}
-interface HistoricalCats   { scoring_40_half: boolean; threes_11: boolean; quad_double_threat: boolean }
-interface AppSettings {
-  GlobalGameRadar:  GlobalRadar;
-  FavoriteTeams:    FavTeam[];
-  FavoritePlayers:  Record<string, FavPlayerEntry>;
-  HistoricalMode:   { enabled: boolean; alert_type: string; categories: HistoricalCats };
-  soccer_historic?: SoccerHistoricPref;
-}
-interface CachedPlayer { id: string; name: string; jersey: string; position: string }
-interface CachedTeam   { id: string; name: string; abbreviation: string; logo: string | null; players: CachedPlayer[]; league?: string }
+import type {
+  AppSettings,
+  CachedPlayer,
+  CachedTeam,
+  FavTab,
+  FavTeam,
+  GlobalRadar,
+  HistoricalCats,
+  IoniconName,
+} from '../../components/favorites/types';
+import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SoccerTeamLogo } from '../../components/favorites/parts';
+import { SoccerCriteriaEditor } from '../../components/favorites/SoccerCriteriaEditor';
+import { makeStyles } from '../../components/favorites/styles';
+import { qLabel } from '../../utils/quarters';
 
 const SETTINGS_CACHE_KEY = 'fav_settings_cache_v1';
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function qLabel(q: number | string | undefined | null): string {
-  return String(q) === '5' ? "Last 5'" : `Q${q ?? '?'}`;
-}
-
-const QRow = React.memo(function QRow({ value, onChange, quarters = ['1', '2', '3', '4', '5'], styles }: { value: string; onChange: (q: string) => void; quarters?: string[]; styles: any }) {
-  return (
-    <View style={styles.quarterRow}>
-      {quarters.map(q => (
-        <TouchableOpacity
-          key={q}
-          style={[styles.qBtn, value === q && styles.qBtnActive]}
-          onPress={() => onChange(q)}
-        >
-          <Text style={[styles.qBtnText, value === q && styles.qBtnTextActive]}>{q === '5' ? "Last 5'" : `Q${q}`}</Text>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
-});
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-type FavTab = 'basketball' | 'football' | 'radar' | 'historical';
-type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
-
-function SoccerTeamLogo({
-  teamId, teamIds, name, crestMap, logo, size = 32,
-}: {
-  teamId: string;
-  teamIds?: string[];
-  name: string;
-  crestMap: Map<string, string>;
-  logo?: string | null;
-  size?: number;
-}) {
-  const crest = logo ?? crestMap.get(teamId) ?? teamIds?.map(id => crestMap.get(id)).find(Boolean);
-  const initials = name
-    .split(/\s+/)
-    .filter(w => w.length > 0)
-    .slice(0, 2)
-    .map(w => w[0])
-    .join('')
-    .toUpperCase() || '?';
-  if (crest) {
-    return (
-      <Image
-        source={{ uri: crest }}
-        style={{ width: size, height: size, borderRadius: size / 6, marginRight: 0 }}
-        contentFit="contain"
-      />
-    );
-  }
-  return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#1a5c3a', alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontSize: size * 0.38, fontWeight: '800', letterSpacing: -0.3 }}>{initials}</Text>
-    </View>
-  );
-}
-
-function BballTeamLogo({ team, logoMap, size = 28 }: { team: CachedTeam | undefined | null; logoMap?: Record<string, string>; size?: number }) {
-  const uri = (logoMap && team?.abbreviation && logoMap[team.abbreviation]) || team?.logo || undefined;
-  return <TeamBadge abbreviation={team?.abbreviation ?? ''} size={size} uri={uri || undefined} />;
-}
-
-function LeagueBadge({ leagueId, size = 32 }: { leagueId: string; size?: number }) {
-  const info = LeagueCatalog.info(leagueId);
-  const label = info.label.split(' ').map(w => w[0]).join('').slice(0, 3).toUpperCase();
-  return (
-    <View style={{ width: size, height: size, borderRadius: 8, backgroundColor: info.color, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontSize: size * 0.32, fontWeight: '900', letterSpacing: -0.3 }}>{label}</Text>
-    </View>
-  );
-}
-
-// ─── FavPillButton ────────────────────────────────────────────────────────────
-
-function FavPillButton({ tab, selected, onPress, C, styles }: {
-  tab: { id: string; label: string; icon: IoniconName };
-  selected: boolean;
-  onPress: () => void;
-  C: ReturnType<typeof useTheme>['colors'];
-  styles: ReturnType<typeof makeStyles>;
-}) {
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const handlePress = () => {
-    scale.setValue(1.25);
-    Animated.spring(scale, { toValue: 1, tension: 200, friction: 5, useNativeDriver: true }).start();
-    onPress();
-  };
-
-  return (
-    <TouchableOpacity onPress={handlePress} activeOpacity={1}>
-      <Animated.View style={[styles.favTabPill, selected && styles.favTabPillActive, { transform: [{ scale }] }]}>
-        <Ionicons name={tab.icon} size={13} color={selected ? C.orange : C.textMuted} />
-        <Text style={[styles.favTabPillText, selected && styles.favTabPillTextActive]}>{tab.label}</Text>
-      </Animated.View>
-    </TouchableOpacity>
-  );
-}
 
 // ─── FavoritesScreen ──────────────────────────────────────────────────────────
 
@@ -2544,431 +2428,3 @@ export default function FavoritesScreen() {
     </SafeAreaView>
   );
 }
-
-// ─── SoccerCriteriaEditor ─────────────────────────────────────────────────────
-
-function SoccerCriteriaEditor({
-  config,
-  notifyAtKickoff,
-  onChangeConfig,
-  onChangeNotifyAtKickoff,
-  colors,
-  t,
-}: {
-  config: SoccerFollowConfig;
-  notifyAtKickoff: boolean;
-  onChangeConfig: (c: SoccerFollowConfig) => void;
-  onChangeNotifyAtKickoff: (v: boolean) => void;
-  colors: AppColors;
-  t: (k: string) => string;
-}) {
-  // Football-themed toggle — green ⚽ instead of orange 🏀
-  const FbToggle = (props: React.ComponentProps<typeof BasketballToggle>) =>
-    <BasketballToggle {...props} emoji="⚽" />;
-
-  const dr = config.drama_radar   ?? { enabled: true,  threshold: 7.0 };
-  const ld = config.late_drama    ?? { enabled: false, max_diff: 1, last_minutes: 15 };
-  const mm = config.match_moments ?? { enabled: false, kickoff: true, goals: true, halftime: true, second_half: true, red_cards: true, penalties: true, match_end: true, lineups: false, reminder_minutes: 0, alert_type: 'silent' as const };
-  const cp = config.card_penalty  ?? { enabled: false, red_card: true, penalty: true };
-  const sn = config.sensation     ?? { enabled: false };
-  const cb = config.comeback      ?? { enabled: false };
-  const bc = config.big_chance    ?? { enabled: false, sensitivity: 'medium' as const };
-
-  const setDr = (v: typeof dr) => onChangeConfig({ ...config, drama_radar: v });
-  const setLd = (v: typeof ld) => onChangeConfig({ ...config, late_drama: v });
-  const setMm = (v: typeof mm) => onChangeConfig({ ...config, match_moments: v });
-  const setCp = (v: typeof cp) => onChangeConfig({ ...config, card_penalty: v });
-  const setSn = (enabled: boolean) => onChangeConfig({ ...config, sensation: { enabled } });
-  const setCb = (enabled: boolean) => onChangeConfig({ ...config, comeback: { enabled } });
-  const setBc = (v: typeof bc) => onChangeConfig({ ...config, big_chance: v });
-
-  const drBandColor = dr.threshold >= 8 ? colors.orange : dr.threshold >= 5 ? colors.accentBlue : colors.textMuted;
-  const card = { backgroundColor: colors.card, borderRadius: 10, borderWidth: 1 as const, borderColor: colors.border, padding: 12, marginBottom: 6 };
-  const row  = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10 };
-  const lbl  = { fontSize: 10 as const, fontWeight: '800' as const, color: colors.textMuted, letterSpacing: 1.5, marginTop: 10, marginBottom: 2 } as const;
-  const pill = (active: boolean) => ({
-    flex: 1 as const, paddingVertical: 9, borderRadius: 10, borderWidth: 1 as const,
-    alignItems: 'center' as const,
-    backgroundColor: active ? colors.orange : 'transparent',
-    borderColor: active ? colors.orange : colors.border,
-  });
-
-  return (
-    <View style={{ gap: 2, marginTop: 8 }}>
-
-      {/* ── Drama Radar ── */}
-      <View style={card}>
-        <View style={row}>
-          <Ionicons name="radio-outline" size={18} color={dr.enabled ? colors.orange : colors.textMuted} style={{ width: 22 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('soccer.alarm.dramaRadar')}</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('soccer.alarm.dramaRadarSub')}</Text>
-          </View>
-          <FbToggle value={dr.enabled} onValueChange={v => setDr({ ...dr, enabled: v })} />
-        </View>
-        {dr.enabled && (
-          <>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={lbl}>{t('drama.radar.threshold')}</Text>
-              <Text style={{ fontSize: 18, fontWeight: '800', color: drBandColor }}>{dr.threshold.toFixed(1)}</Text>
-            </View>
-            <Slider value={dr.threshold} minimumValue={5.0} maximumValue={9.5} step={0.5}
-              onValueChange={v => setDr({ ...dr, threshold: v })}
-              minimumTrackTintColor={drBandColor} maximumTrackTintColor={colors.border} thumbTintColor={drBandColor} />
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={{ fontSize: 10, color: colors.textMuted }}>5.0</Text>
-              <Text style={{ fontSize: 10, color: colors.textMuted }}>9.5</Text>
-            </View>
-          </>
-        )}
-      </View>
-
-      {/* ── Late Drama ── */}
-      <View style={card}>
-        <View style={row}>
-          <Ionicons name="time-outline" size={18} color={ld.enabled ? colors.orange : colors.textMuted} style={{ width: 22 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('soccer.alarm.lateDrama')}</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('soccer.alarm.lateDramaSub')}</Text>
-          </View>
-          <FbToggle value={ld.enabled} onValueChange={v => setLd({ ...ld, enabled: v })} />
-        </View>
-        {ld.enabled && (
-          <>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={lbl}>{t('soccer.alarm.ldMaxDiff')}</Text>
-              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.orange }}>{ld.max_diff === 0 ? t('soccer.alarm.tiedOnly') : `≤ ${ld.max_diff}`}</Text>
-            </View>
-            <Slider value={ld.max_diff} minimumValue={0} maximumValue={3} step={1}
-              onValueChange={v => setLd({ ...ld, max_diff: Math.round(v) })}
-              minimumTrackTintColor={colors.orange} maximumTrackTintColor={colors.border} thumbTintColor={colors.orange} />
-            <Text style={lbl}>{t('soccer.alarm.ldLastMin')}</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-              {[15, 30, 45].map(m => (
-                <TouchableOpacity key={m} style={pill(ld.last_minutes === m)} onPress={() => setLd({ ...ld, last_minutes: m })}>
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: ld.last_minutes === m ? '#fff' : colors.textMuted }}>Last {m}&apos;</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        )}
-      </View>
-
-      {/* ── Match Moments ── */}
-      <View style={card}>
-        <View style={row}>
-          <Ionicons name="list-outline" size={18} color={mm.enabled ? colors.orange : colors.textMuted} style={{ width: 22 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('soccer.alarm.matchMoments')}</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('soccer.alarm.matchMomentsSub')}</Text>
-          </View>
-          <FbToggle value={mm.enabled} onValueChange={v => setMm({ ...mm, enabled: v })} />
-        </View>
-        {mm.enabled && (
-          <>
-            {([
-              ['kickoff',     mm.kickoff,     (v: boolean) => setMm({ ...mm, kickoff: v }),     'soccer.alarm.mm.kickoff'],
-              ['goals',       mm.goals,       (v: boolean) => setMm({ ...mm, goals: v }),       'soccer.alarm.mm.goals'],
-              ['halftime',    mm.halftime,    (v: boolean) => setMm({ ...mm, halftime: v }),    'soccer.alarm.mm.halftime'],
-              ['second_half', mm.second_half, (v: boolean) => setMm({ ...mm, second_half: v }), 'soccer.alarm.mm.secondHalf'],
-              ['red_cards',   mm.red_cards,   (v: boolean) => setMm({ ...mm, red_cards: v }),   'soccer.alarm.mm.redCards'],
-              ['penalties',   mm.penalties,   (v: boolean) => setMm({ ...mm, penalties: v }),   'soccer.alarm.mm.penalties'],
-              ['match_end',   mm.match_end,   (v: boolean) => setMm({ ...mm, match_end: v }),   'soccer.alarm.mm.matchEnd'],
-              ['lineups',     mm.lineups,     (v: boolean) => setMm({ ...mm, lineups: v }),     'soccer.alarm.mm.lineups'],
-            ] as [string, boolean, (v: boolean) => void, string][]).map(([key, val, setter, tk]) => (
-              <View key={key} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, marginTop: 4 }}>
-                <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary }}>{t(tk)}</Text>
-                <FbToggle value={val} onValueChange={setter} />
-              </View>
-            ))}
-            <Text style={lbl}>{t('soccer.alarm.mm.reminder')}</Text>
-            <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
-              {[0, 15, 30, 60].map(m => (
-                <TouchableOpacity key={m} style={pill(mm.reminder_minutes === m)} onPress={() => setMm({ ...mm, reminder_minutes: m })}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: mm.reminder_minutes === m ? '#fff' : colors.textMuted }}>{m === 0 ? t('soccer.alarm.mm.noReminder') : `${m}'`}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        )}
-      </View>
-
-      {/* ── Card & Penalty ── */}
-      <View style={card}>
-        <View style={row}>
-          <Ionicons name="alert-circle-outline" size={18} color={cp.enabled ? colors.orange : colors.textMuted} style={{ width: 22 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('soccer.alarm.cardPenalty')}</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('soccer.alarm.cardPenaltySub')}</Text>
-          </View>
-          <FbToggle value={cp.enabled} onValueChange={v => setCp({ ...cp, enabled: v })} />
-        </View>
-        {cp.enabled && (
-          <>
-            {([
-              [cp.red_card, (v: boolean) => setCp({ ...cp, red_card: v }), 'soccer.alarm.cp.redCard'],
-              [cp.penalty,  (v: boolean) => setCp({ ...cp, penalty: v }),  'soccer.alarm.cp.penalty'],
-            ] as [boolean, (v: boolean) => void, string][]).map(([val, setter, tk], i) => (
-              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, marginTop: 4 }}>
-                <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary }}>{t(tk)}</Text>
-                <FbToggle value={val as boolean} onValueChange={setter as (v: boolean) => void} />
-              </View>
-            ))}
-          </>
-        )}
-      </View>
-
-      {/* ── Sensation ── */}
-      <View style={card}>
-        <View style={row}>
-          <Ionicons name="star-outline" size={18} color={sn.enabled ? colors.orange : colors.textMuted} style={{ width: 22 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('soccer.alarm.sensation')}</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('soccer.alarm.sensationSub')}</Text>
-          </View>
-          <FbToggle value={sn.enabled} onValueChange={setSn} />
-        </View>
-      </View>
-
-      {/* ── Comeback ── */}
-      <View style={card}>
-        <View style={row}>
-          <Ionicons name="arrow-up-circle-outline" size={18} color={cb.enabled ? colors.orange : colors.textMuted} style={{ width: 22 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('soccer.alarm.comeback')}</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('soccer.alarm.comebackSub')}</Text>
-          </View>
-          <FbToggle value={cb.enabled} onValueChange={setCb} />
-        </View>
-      </View>
-
-      {/* ── Big Chance ── */}
-      <View style={card}>
-        <View style={row}>
-          <Ionicons name="flash-outline" size={18} color={bc.enabled ? colors.orange : colors.textMuted} style={{ width: 22 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('soccer.alarm.bigChance')}</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('soccer.alarm.bigChanceSub')}</Text>
-          </View>
-          <FbToggle value={bc.enabled} onValueChange={v => setBc({ ...bc, enabled: v })} />
-        </View>
-        {bc.enabled && (
-          <>
-            <Text style={lbl}>{t('soccer.alarm.sensitivity')}</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-              {(['low', 'medium', 'high'] as const).map(s => (
-                <TouchableOpacity key={s} style={pill(bc.sensitivity === s)} onPress={() => setBc({ ...bc, sensitivity: s })}>
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: bc.sensitivity === s ? '#fff' : colors.textMuted }}>{t(`soccer.alarm.sens.${s}`)}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        )}
-      </View>
-
-      {/* ── Notify at Kickoff ── */}
-      <View style={card}>
-        <View style={row}>
-          <Ionicons name="flag-outline" size={18} color={notifyAtKickoff ? colors.orange : colors.textMuted} style={{ width: 22 }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>Notify at Kickoff</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>Also notify when the match starts</Text>
-          </View>
-          <FbToggle value={notifyAtKickoff} onValueChange={onChangeNotifyAtKickoff} />
-        </View>
-      </View>
-
-    </View>
-  );
-}
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const makeStyles = (C: AppColors) => StyleSheet.create({
-  container: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
-  headerTitle: tabHeaderTitle,
-  section: {
-    marginHorizontal: 16, marginTop: 14,
-    backgroundColor: C.card, borderRadius: 16,
-    borderWidth: 1, borderColor: C.border, padding: 16,
-  },
-  sectionTitle: { fontSize: 11, fontWeight: '800', color: C.textMuted, letterSpacing: 2, marginBottom: 4 },
-  sectionDesc:  { fontSize: 12, color: C.textMuted, lineHeight: 17, marginBottom: 14 },
-  addRowBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingVertical: 10, paddingHorizontal: 12,
-    backgroundColor: 'rgba(77,140,245,0.1)',
-    borderRadius: 10, borderWidth: 1, borderColor: C.accentBlue, marginBottom: 12,
-  },
-  addRowBtnText: { color: C.accentBlue, fontWeight: '700', fontSize: 14 },
-  condCard: {
-    backgroundColor: C.card, borderRadius: 10,
-    borderWidth: 1, borderColor: C.border, padding: 12, marginBottom: 8,
-  },
-  condCardHeader: { flexDirection: 'row', alignItems: 'center' },
-  condCardTitle:  { fontSize: 14, fontWeight: '700', color: C.textPrimary },
-  condCardSub:    { fontSize: 12, color: C.textMuted, marginTop: 2 },
-  favCard: {
-    backgroundColor: C.bg, borderRadius: 12,
-    borderWidth: 1, borderColor: C.border, padding: 12, marginTop: 10,
-  },
-  favCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  favName: { fontSize: 15, fontWeight: '800', color: C.textPrimary, flex: 1 },
-  favRow:  { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.borderMuted },
-  removeText: { fontSize: 13, fontWeight: '600', color: C.red },
-  inputLabel: { fontSize: 10, fontWeight: '800', color: C.textMuted, letterSpacing: 1.5, marginBottom: 0, marginTop: 10 },
-  noCondRow:  { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10, marginBottom: 4 },
-  noCondSub:  { fontSize: 11, color: C.textMuted, marginTop: 2, lineHeight: 15 },
-  sliderRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
-  sliderValue: { fontSize: 18, fontWeight: '800', color: C.orange },
-  slider:      { width: '100%', height: 40, marginBottom: 4 },
-  quarterRow:  { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  qBtn: {
-    flex: 1, height: 40, borderRadius: 8,
-    backgroundColor: C.card, justifyContent: 'center', alignItems: 'center',
-    borderWidth: 1, borderColor: C.border,
-  },
-  qBtnActive:     { backgroundColor: C.red, borderColor: C.red },
-  qBtnText:       { fontSize: 13, fontWeight: '700', color: C.textMuted },
-  qBtnTextActive: { color: '#fff' },
-  updateBtn: {
-    backgroundColor: 'rgba(29,66,138,0.25)', padding: 10,
-    borderRadius: 10, alignItems: 'center',
-    borderWidth: 1, borderColor: C.blue,
-  },
-  updateBtnText: { color: C.accentBlue, fontWeight: '800', fontSize: 13 },
-  savedBtnText:  { color: C.liveGreen },
-  removeBtn:     { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(201,8,42,0.15)', borderRadius: 8 },
-  removeBtnText: { color: C.red, fontSize: 12, fontWeight: '700' },
-  pauseBtn:      { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1 },
-  pauseBtnOn:    { backgroundColor: 'rgba(34,197,94,0.12)', borderColor: 'rgba(34,197,94,0.4)' },
-  pauseBtnOff:   { backgroundColor: 'rgba(150,150,150,0.10)', borderColor: 'rgba(150,150,150,0.3)' },
-  pauseBtnText:  { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
-  switchRow:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 },
-  categoryRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderTopWidth: 1, borderColor: C.border },
-  rowLabel:      { fontSize: 14, color: C.textPrimary, fontWeight: '600' },
-  rowSub:        { fontSize: 12, color: C.textMuted, marginTop: 2 },
-  statusDot:     { width: 10, height: 10, borderRadius: 5 },
-  emptyHint:     { color: C.textMuted, fontSize: 13, fontStyle: 'italic', paddingVertical: 6 },
-  soundRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 11, paddingHorizontal: 6,
-    borderBottomWidth: 1, borderColor: C.border,
-  },
-  soundRowSelected:   { backgroundColor: 'rgba(255,107,0,0.07)', borderRadius: 8, borderBottomWidth: 0 },
-  soundLabel:         { flex: 1, fontSize: 15, color: C.textMuted, fontWeight: '600' },
-  soundLabelSelected: { color: C.textPrimary },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'flex-end' },
-  modalSheet: {
-    backgroundColor: C.card,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    borderWidth: 1, borderColor: C.border, height: '85%',
-  },
-  modalHeader: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 14,
-    borderBottomWidth: 1, borderColor: C.border,
-  },
-  modalTitle:  { fontSize: 16, fontWeight: '800', color: C.textPrimary },
-  backBtn:     { flexDirection: 'row', alignItems: 'center', gap: 4, width: 70 },
-  backBtnText: { color: C.accentBlue, fontSize: 14, fontWeight: '700' },
-  closeBtn:    { width: 70, alignItems: 'flex-end' },
-  pickerRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 10, gap: 10,
-  },
-  pickerRowText:  { fontSize: 15, color: C.textPrimary, fontWeight: '600', flex: 1 },
-  pickerRowSub:   { fontSize: 12, color: C.textMuted, marginTop: 2 },
-  pickerRowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  pickerRowAbbr:  { fontSize: 13, color: C.textMuted },
-  savedBadge:     { fontSize: 12, color: '#f5c518', fontWeight: '700' },
-  separator:      { height: 1, backgroundColor: C.border, marginLeft: 16 },
-  configArea:     { padding: 24 },
-  configTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
-  configTitle:    { fontSize: 20, fontWeight: '800', color: C.textPrimary },
-  configSub:      { fontSize: 13, color: C.textMuted, marginBottom: 8, lineHeight: 18 },
-  configSummary:  { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.bg, borderRadius: 8, padding: 10, marginBottom: 20 },
-  configSummaryText: { fontSize: 12, color: C.textMuted, flex: 1 },
-  confirmBtn:         { backgroundColor: C.blue, padding: 16, borderRadius: 14, alignItems: 'center' },
-  confirmBtnDisabled: { opacity: 0.5 },
-  confirmBtnText:     { color: '#fff', fontWeight: '800', fontSize: 15 },
-  cancelBtn:          { marginTop: 12, padding: 14, borderRadius: 14, alignItems: 'center' },
-  cancelBtnText:      { color: C.textMuted, fontWeight: '700', fontSize: 14 },
-  alertTypeRow: { flexDirection: 'row', gap: 10, marginTop: 10, marginBottom: 4 },
-  alertTypeBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 6, paddingVertical: 9, borderRadius: 10,
-    backgroundColor: C.bg, borderWidth: 1, borderColor: C.border,
-  },
-  alertTypeBtnActive:  { borderColor: C.red, backgroundColor: 'rgba(201,8,42,0.12)' },
-  alertTypeIcon:       { fontSize: 14 },
-  alertTypeText:       { fontSize: 12, fontWeight: '700', color: C.textMuted },
-  alertTypeTextActive: { color: C.red },
-  pauseAllBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    marginHorizontal: 16, marginBottom: 8, paddingVertical: 13, borderRadius: 14,
-    backgroundColor: '#C8102E',
-  },
-  pauseAllBtnResume: { backgroundColor: C.liveGreen },
-  pauseAllBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
-  radarLeagueRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  radarLeaguePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16,
-    backgroundColor: C.cardAlt, borderWidth: 1, borderColor: C.border,
-  },
-  radarLeaguePillActive: { backgroundColor: 'rgba(255,107,0,0.12)', borderColor: C.orange },
-  radarLeaguePillText: { fontSize: 13, fontWeight: '700', color: C.textMuted },
-  radarLeaguePillTextActive: { color: C.orange },
-  searchBar: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    marginHorizontal: 16, marginTop: 10, marginBottom: 6,
-    paddingHorizontal: 12, paddingVertical: 8,
-    backgroundColor: C.bg, borderRadius: 10, borderWidth: 1, borderColor: C.border,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: C.textPrimary, padding: 0 },
-  pickerLeagueScroll: { height: 44, flexGrow: 0, flexShrink: 0, marginBottom: 2 },
-  pickerLeaguePills: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 6, gap: 8 },
-  pickerLeaguePill: {
-    height: 30, paddingHorizontal: 14, borderRadius: 15,
-    backgroundColor: C.cardAlt, borderWidth: 1, borderColor: C.border,
-    flexShrink: 0, alignItems: 'center', justifyContent: 'center',
-  },
-  pickerLeaguePillActive: { backgroundColor: 'rgba(255,107,0,0.12)', borderColor: C.orange },
-  pickerLeaguePillText: { fontSize: 13, fontWeight: '700', color: C.textMuted, includeFontPadding: false, textAlignVertical: 'center', lineHeight: 16 },
-  pickerLeaguePillTextActive: { color: C.orange },
-  // Tab bar
-  favTabScroll: { height: 48, flexGrow: 0, flexShrink: 0 },
-  favTabPills: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
-  favTabPill: {
-    height: 32, paddingHorizontal: 12, borderRadius: 16,
-    backgroundColor: C.cardAlt, borderWidth: 1, borderColor: C.border,
-    flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 5,
-  },
-  favTabPillActive: { backgroundColor: 'rgba(255,107,0,0.14)', borderColor: C.orange },
-  favTabPillText: { fontSize: 13, fontWeight: '700', color: C.textMuted, includeFontPadding: false, lineHeight: 16 },
-  favTabPillTextActive: { color: C.orange },
-  // League row
-  leagueRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.borderMuted,
-  },
-  // Player badge
-  playerInitialBadge: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: C.cardAlt, borderWidth: 1, borderColor: C.border,
-    alignItems: 'center', justifyContent: 'center', marginRight: 2,
-  },
-  alertTypePill: {
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
-    borderWidth: 1, marginRight: 4,
-  },
-  alertTypePillText: { fontSize: 13 },
-  infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 32 },
-  infoBox:     { width: '100%', backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.border, padding: 28, alignItems: 'center' },
-  infoTitle:   { fontSize: 20, fontWeight: '900', color: C.textPrimary, letterSpacing: 0.5, marginBottom: 10 },
-  infoMessage: { fontSize: 14, color: C.textMuted, textAlign: 'center', lineHeight: 20, marginBottom: 28 },
-  infoOkBtn:   { width: '100%', paddingVertical: 14, borderRadius: 12, backgroundColor: 'rgba(255,107,0,0.15)', borderWidth: 1, borderColor: 'rgba(255,107,0,0.4)', alignItems: 'center' },
-  infoOkText:  { color: C.orange, fontWeight: '800', fontSize: 15 },
-});

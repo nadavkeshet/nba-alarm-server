@@ -30,6 +30,7 @@ import { listAlarms, deleteAlarm as deleteSoccerAlarm, getFavorites as getSoccer
 import { unfollowTeam } from '../../services/follow-service';
 import type { SoccerAlarm, SoccerAlarmType, SoccerFavTeam, SoccerFavPlayer } from '../../types/soccer';
 import { tabHeaderTitle } from '../../constants/tokens';
+import { qLabel } from '../../utils/quarters';
 
 const TROPHY_KEY        = 'nba_alarm_recent_hits';
 const ACTIVE_CACHE_KEY  = 'active_v1';
@@ -257,11 +258,6 @@ const LivePill = React.memo(function LivePill({ label, color, bg }: { label: str
     </View>
   );
 });
-
-/** Returns "Last 5'" for start_quarter=5, otherwise "Q{n}" */
-function qLabel(q: number | string | undefined | null): string {
-  return String(q) === '5' ? "Last 5'" : `Q${q ?? '?'}`;
-}
 
 /** Format "YYYYMMDD" → e.g. "Apr 4" */
 function formatGameDate(s: string | undefined | null): string | null {
