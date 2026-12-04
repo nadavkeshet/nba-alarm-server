@@ -3,7 +3,6 @@
 Public surface:
   - get_soccer_matches(league_slug, date_iso=None) -> list[dict]
   - get_live_matches(league_slugs=None) -> list[dict]
-  - get_soccer_match_state(canonical_id) -> dict | None
   - get_soccer_match_detail(canonical_id) -> dict | None  (includes xG/momentum)
 
 Every method returns dicts in a single canonical shape (see SoccerMatch below)
@@ -858,24 +857,6 @@ def get_live_matches(league_slugs: list[str] | None = None) -> list[dict]:
     return out
 
 
-def get_soccer_match_state(canonical: str) -> dict | None:
-    """Minimal match state (score, status, minute). Cheap call — used by the radar loop."""
-    source, native = parse_canonical_id(canonical)
-    if source == "bsd":
-        ev = bsd.event_detail(int(native))
-        return _from_bsd_event(ev) if ev else None
-    if source == "s365":
-        from score365_soccer_adapter import (
-            soccer_game_detail, league_slug_for_competition_id,
-        )
-        raw = soccer_game_detail(int(native))
-        if not raw:
-            return None
-        slug = league_slug_for_competition_id(raw.get("competitionId")) if raw.get("competitionId") else None
-        return _from_365_game(raw, slug=slug)
-    return None
-
-
 # ---------------------------------------------------------------------------
 # WebSocket live data overlay
 # ---------------------------------------------------------------------------
@@ -1551,7 +1532,7 @@ def get_soccer_match_detail(canonical: str) -> dict | None:
 
 def _365_members_index(game: dict) -> dict[int, dict]:
     """id → top-level member dict (the name/jersey source). Mirrors the
-    basketball score365 member→athlete mapping (extract_box_score / extract_players)."""
+    basketball score365 member→athlete mapping (extract_box_score)."""
     return {m.get("id"): m for m in (game.get("members") or []) if m.get("id") is not None}
 
 

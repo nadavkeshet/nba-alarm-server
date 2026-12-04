@@ -72,7 +72,6 @@ _TTL_SECONDS: dict[str, float] = {
     "event_lineups":   300.0,   # lineups don't change mid-match
     "event_player_stats": 120.0,  # per-player match ratings (incl. rating field)
     "event_prediction": 600.0,  # pre-match; ten minutes is fine
-    "league_detail":   3600.0,
     "player_search":      60.0,
     "player_detail":      3600.0,
     "player_career":      3600.0,
@@ -373,10 +372,6 @@ def event_prediction(event_id: int) -> dict | None:
     markets: match_result, expected_goals, over_under, btts, score
     """
     return _cached_get("event_prediction", f"/events/{event_id}/prediction/", None, event_id)
-
-
-def league_detail(league_id: int) -> dict | None:
-    return _cached_get("league_detail", f"/leagues/{league_id}/", None, league_id)
 
 
 def league_standings(league_id: int) -> dict | None:

@@ -81,27 +81,3 @@ def extract_box_score(game: dict) -> dict:
         "quarters": quarters,
         "venue": game.get("venue", {}).get("name", ""),
     }
-
-
-def extract_players(game: dict) -> list[dict]:
-    """Extract player roster from a game detail. Returns players with team_id."""
-    players = []
-    members = game.get("members", [])
-    member_map = {m["id"]: m for m in members}
-
-    for side in ("homeCompetitor", "awayCompetitor"):
-        comp = game.get(side, {})
-        team_id = comp.get("id")
-        lineups = comp.get("lineups", {})
-        for lm in lineups.get("members", []):
-            pid = lm["id"]
-            info = member_map.get(pid, {})
-            players.append({
-                "id": pid,
-                "athleteId": info.get("athleteId"),
-                "name": info.get("name", "?"),
-                "shortName": info.get("shortName"),
-                "jerseyNumber": info.get("jerseyNumber"),
-                "team_id": team_id,
-            })
-    return players
