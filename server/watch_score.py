@@ -469,7 +469,6 @@ def _synthesize_plays_from_stages(game: dict, period_length_sec: int) -> tuple[l
         away_running += int(a_q)
 
         # Synthetic play at end of period (clock = 0)
-        plen = period_length_sec if period <= 4 else 300
         plays.append(ScoringPlay(
             period=period,
             clock_seconds=0.0,

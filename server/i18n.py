@@ -382,7 +382,6 @@ def t_soccer_title_goal(home: str, away: str, competition: str, lang: str) -> st
 
 def t_soccer_body_late_drama(home: str, away: str, competition: str, minute: int, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m}\nדקה {minute} · משחק צמוד בסיום"
     return f"{m}\n{minute}' · close game late on"
@@ -401,7 +400,6 @@ def t_soccer_body_score_gap(home: str, away: str, competition: str,
 
 def t_soccer_body_kickoff(home: str, away: str, competition: str, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m}\nהמשחק התחיל"
     return f"{m}\nkicking off now"
@@ -416,7 +414,6 @@ def t_soccer_body_halftime(home: str, away: str, home_score: int, away_score: in
 def t_soccer_body_sensation(underdog_name: str, competition: str, minute: int, lang: str) -> str:
     """Names the underdog and that they're ahead, without the exact scoreline —
     the 1-bit 'underdog leading' spoiler is the whole point of the alert."""
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{underdog_name} מובילים 😱\nדקה {minute} · האנדרדוג מוביל"
     return f"{underdog_name} are ahead 😱\n{minute}' · the underdog is leading"
@@ -424,7 +421,6 @@ def t_soccer_body_sensation(underdog_name: str, competition: str, minute: int, l
 
 def t_soccer_body_knockout_et(home: str, away: str, competition: str, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m}\nהולכים להארכה!"
     return f"{m}\nheading to extra time!"
@@ -432,7 +428,6 @@ def t_soccer_body_knockout_et(home: str, away: str, competition: str, lang: str)
 
 def t_soccer_body_penalty(home: str, away: str, competition: str, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m}\nפנדל!"
     return f"{m}\npenalty!"
@@ -440,7 +435,6 @@ def t_soccer_body_penalty(home: str, away: str, competition: str, lang: str) -> 
 
 def t_soccer_body_red_card(home: str, away: str, competition: str, minute: int, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m}\nדקה {minute} · כרטיס אדום במשחק צמוד"
     return f"{m}\n{minute}' · red card in a close game"
@@ -448,14 +442,12 @@ def t_soccer_body_red_card(home: str, away: str, competition: str, minute: int, 
 
 def t_soccer_body_comeback(home: str, away: str, competition: str, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m}\nתחילתו של קאמבק"
     return f"{m}\ncomeback in progress"
 
 
 def t_soccer_body_hat_trick(player_name: str, competition: str, lang: str) -> str:
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{player_name} עם 2 שערים\nשלושער בדרך"
     return f"{player_name} on 2 goals\nhat-trick in reach"
@@ -463,7 +455,6 @@ def t_soccer_body_hat_trick(player_name: str, competition: str, lang: str) -> st
 
 def t_soccer_body_big_chance(home: str, away: str, competition: str, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m}\nמלא הזדמנויות"
     return f"{m}\nbig chances pouring in"
@@ -471,7 +462,6 @@ def t_soccer_body_big_chance(home: str, away: str, competition: str, lang: str) 
 
 def t_soccer_body_player_goal(player_name: str, home_score: int, away_score: int,
                               minute: int, competition: str, context: str, lang: str) -> str:
-    comp = soccer_competition_name(competition, lang)
     score = f"{home_score}-{away_score}"
     if lang == "he":
         ctx_map = {"equalizer": "משווה", "go-ahead": "הובלה", "comeback": "קאמבק"}
@@ -482,14 +472,12 @@ def t_soccer_body_player_goal(player_name: str, home_score: int, away_score: int
 
 
 def t_soccer_body_player_brace(player_name: str, competition: str, lang: str) -> str:
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{player_name} עם שני שערים! 🔥\nשלושער בדרך"
     return f"{player_name} bags a brace! 🔥\nhat-trick in reach"
 
 
 def t_soccer_body_player_hattrick(player_name: str, competition: str, lang: str) -> str:
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{player_name} משלים שלושער! 🎩"
     return f"{player_name} completes the hat-trick! 🎩"
@@ -545,7 +533,6 @@ def t_soccer_body_goal(home: str, away: str, home_score: int, away_score: int,
 
 def t_soccer_body_second_half(home: str, away: str, competition: str, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m}\nהמחצית השנייה יצאה לדרך"
     return f"{m}\nsecond half started"
@@ -553,7 +540,6 @@ def t_soccer_body_second_half(home: str, away: str, competition: str, lang: str)
 
 def t_soccer_body_match_end(home: str, away: str, competition: str,
                             home_score: int, away_score: int, lang: str) -> str:
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"סיום משחק: {home} {home_score}-{away_score} {away}"
     return f"Full-time: {home} {home_score}-{away_score} {away}"
@@ -561,7 +547,6 @@ def t_soccer_body_match_end(home: str, away: str, competition: str,
 
 def t_soccer_body_lineups(home: str, away: str, competition: str, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"ההרכבים פורסמו — {m}"
     return f"Confirmed lineups are out — {m}"
@@ -570,7 +555,6 @@ def t_soccer_body_lineups(home: str, away: str, competition: str, lang: str) -> 
 def t_soccer_body_reminder(home: str, away: str, competition: str,
                            minutes: int, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
-    comp = soccer_competition_name(competition, lang)
     if lang == "he":
         return f"{m} מתחיל בעוד {minutes} דקות"
     return f"{m} starts in {minutes} min"

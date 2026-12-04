@@ -385,7 +385,6 @@ def _soccer_watch_score(
             return None
         st = (status or "").lower()
         is_live = st in ("live", "ht", "et", "pens")
-        is_ft   = st in ("ft", "aet")
         # The watch score now shows on EVERY match (both sports) — no must-watch
         # threshold; any started match returns its drama value, low or high.
 
@@ -1607,7 +1606,6 @@ def _normalize_365_incidents(game: dict) -> list[dict]:
     """
     members = _365_members_index(game)
     home_id = (game.get("homeCompetitor") or {}).get("id")
-    away_id = (game.get("awayCompetitor") or {}).get("id")
 
     events = [e for e in (game.get("events") or []) if isinstance(e, dict)]
     # Chronological replay for the running score (gameTime + order as tiebreak).
