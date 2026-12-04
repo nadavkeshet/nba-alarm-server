@@ -50,6 +50,42 @@ class WatchScoreResult:
     overtime: bool = False
 
 
+# ── Model constants ──────────────────────────────────────────────────────────
+# The score is a hand-tuned model; these are its main knobs. Each category's
+# sub-score keeps its own tuning numbers next to its code below.
+
+# Play-by-play path: category weights (they sum to 1, see the docstring).
+_W_CLUTCH = 0.35    # last-five-minutes drama
+_W_TENSION = 0.35   # lead changes, closeness, comebacks
+_W_FLOW = 0.30      # trading baskets, runs, pace
+
+# Stage path (per-quarter totals only, e.g. Euroleague): flow there is just a
+# rough "no quarter was lopsided" check, so it weighs less.
+_W_STAGE_TENSION = 0.40
+_W_STAGE_CLUTCH = 0.40
+_W_STAGE_FLOW = 0.20
+
+# Display curve 10 * (raw / 10) ** 0.78: lifts the middle of the scale (a raw
+# 5 shows as ~5.8) while 0 stays 0 and 10 stays 10.
+_CURVE_EXP = 0.78
+_CURVE_SCALE = 10 ** 0.22   # 10 ** (1 - _CURVE_EXP), written out so the float is exact
+
+# Overtime is always worth a look: +1, and never below 8.5.
+_OT_BONUS = 1.0
+_OT_FLOOR = 8.5
+# A lead-flipping basket in the last 3 seconds makes it a must-watch.
+_BUZZER_BEATER_FLOOR = 9.5
+_SCORE_MIN = 1.0
+_SCORE_MAX = 10.0
+
+# Fewer scoring plays than this and the play-by-play feed is too thin to rate.
+_MIN_SCORING_PLAYS = 10
+
+# Blowouts are dull: (median second-half margin >= points, multiplier on the
+# raw score), checked from the widest margin down. Overtime games skip it.
+_BLOWOUT_STEPS = ((20, 0.40), (15, 0.55), (12, 0.70), (10, 0.85))
+
+
 # ── Clock parsing ────────────────────────────────────────────────────────────
 
 def _clock_to_seconds(clock_str: str) -> float:
@@ -408,14 +444,9 @@ def _blowout_multiplier(plays: list[ScoringPlay]) -> float:
     sorted_d = sorted(diffs)
     median_2h_diff = sorted_d[len(sorted_d) // 2]
 
-    if median_2h_diff >= 20:
-        return 0.40
-    elif median_2h_diff >= 15:
-        return 0.55
-    elif median_2h_diff >= 12:
-        return 0.70
-    elif median_2h_diff >= 10:
-        return 0.85
+    for min_margin, multiplier in _BLOWOUT_STEPS:
+        if median_2h_diff >= min_margin:
+            return multiplier
     return 1.0
 
 
@@ -496,11 +527,13 @@ def _score_from_stages(plays: list[ScoringPlay]) -> tuple[float, float, float, f
     diffs = [abs(p.diff) for p in plays]
     final_margin = abs(plays[-1].diff)
 
-    # Tension: how close was the game on average across quarters
+    # Tension: how close was the game on average across quarters. Each point
+    # of average margin costs 0.55, so ~18 points or more scores 0.
     avg_diff = sum(diffs) / len(diffs)
     tension = max(0.0, 10.0 - avg_diff * 0.55)
 
-    # Closeness of late quarters carries more weight
+    # Closeness of late quarters carries more weight: a steeper 0.7 per point,
+    # plus a bonus when the final margin is within two possessions.
     late = [p for p in plays if p.period >= 3]
     late_avg = sum(abs(p.diff) for p in late) / len(late) if late else avg_diff
     clutch = max(0.0, 10.0 - late_avg * 0.7)
@@ -518,8 +551,7 @@ def _score_from_stages(plays: list[ScoringPlay]) -> tuple[float, float, float, f
     else:
         flow = 5.0
 
-    # Final weighted score: 40% tension, 40% clutch, 20% flow
-    raw = tension * 0.40 + clutch * 0.40 + flow * 0.20
+    raw = tension * _W_STAGE_TENSION + clutch * _W_STAGE_CLUTCH + flow * _W_STAGE_FLOW
 
     details = {
         "avg_diff": round(avg_diff, 1),
@@ -697,7 +729,7 @@ def _compute_avdija_boost(game_id: int, result: WatchScoreResult) -> tuple[float
 
 def _score_from_pbp(messages: list[dict], game: dict, period_length: int) -> WatchScoreResult | None:
     scoring_plays, team_info = _extract_scoring_plays(messages, game)
-    if len(scoring_plays) < 10:
+    if len(scoring_plays) < _MIN_SCORING_PLAYS:
         return None
 
     # Recompute game_seconds with the league-specific period length
@@ -708,7 +740,7 @@ def _score_from_pbp(messages: list[dict], game: dict, period_length: int) -> Wat
     flow, flow_details = _calc_flow(scoring_plays)
     clutch, clutch_details = _calc_clutch(scoring_plays)
 
-    raw_score = clutch * 0.35 + tension * 0.35 + flow * 0.30
+    raw_score = clutch * _W_CLUTCH + tension * _W_TENSION + flow * _W_FLOW
 
     max_period = max(p.period for p in scoring_plays)
     is_overtime = max_period > 4
@@ -717,19 +749,19 @@ def _score_from_pbp(messages: list[dict], game: dict, period_length: int) -> Wat
     raw_score *= blowout_mult
 
     if raw_score > 0:
-        raw_score = (raw_score ** 0.78) * (10 ** 0.22)
+        raw_score = (raw_score ** _CURVE_EXP) * _CURVE_SCALE
 
     buzzer_beater = _detect_buzzer_beater(scoring_plays)
 
     final_score = raw_score
     if is_overtime:
-        final_score += 1.0
-        final_score = max(8.5, final_score)
+        final_score += _OT_BONUS
+        final_score = max(_OT_FLOOR, final_score)
 
     if buzzer_beater:
-        final_score = max(final_score, 9.5)
+        final_score = max(final_score, _BUZZER_BEATER_FLOOR)
 
-    final_score = max(1.0, min(10.0, round(final_score, 1)))
+    final_score = max(_SCORE_MIN, min(_SCORE_MAX, round(final_score, 1)))
 
     return WatchScoreResult(
         score=final_score,
@@ -768,14 +800,14 @@ def _score_from_stages_only(game: dict, period_length: int) -> WatchScoreResult 
     is_overtime = max_period > 4
 
     if raw > 0:
-        raw = (raw ** 0.78) * (10 ** 0.22)
+        raw = (raw ** _CURVE_EXP) * _CURVE_SCALE
 
     final_score = raw
     if is_overtime:
-        final_score += 1.0
-        final_score = max(8.5, final_score)
+        final_score += _OT_BONUS
+        final_score = max(_OT_FLOOR, final_score)
 
-    final_score = max(1.0, min(10.0, round(final_score, 1)))
+    final_score = max(_SCORE_MIN, min(_SCORE_MAX, round(final_score, 1)))
 
     return WatchScoreResult(
         score=final_score,
