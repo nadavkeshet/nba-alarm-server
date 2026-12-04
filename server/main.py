@@ -1,3 +1,13 @@
+"""Clutch Alarm API server.
+
+The FastAPI app, its startup (`lifespan`: schema, caches, the monitors), the
+basketball alarm poller, and the endpoints that haven't moved to routers/ yet.
+Routers are included at the spot their section used to occupy, so the route
+table that shipped apps depend on stays in the same order.
+
+Database layer: db.py. Monitors: monitor.py (basketball) and soccer_monitor.py.
+Run a single worker: the monitors live in this process (see ARCHITECTURE.md).
+"""
 import os
 import asyncio
 import logging

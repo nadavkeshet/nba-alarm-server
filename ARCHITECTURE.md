@@ -1,145 +1,137 @@
-## Clutch Alarm – System Flow
+# Clutch Alarm: architecture
 
-Paste this into https://mermaid.live
+How the pieces fit together, and why some of them look the way they do. For a product overview and setup steps, see the [README](README.md).
+
+## The big picture
 
 ```mermaid
 flowchart TD
-    %% ── MOBILE APP ──
-    subgraph MOBILE["📱 Mobile App"]
-        A1[User sets Game Alarm]
-        A2[User sets Player Alarm]
-        A3[User saves Favorites / Radar settings]
-        A4[FCM Token registered on startup]
+    subgraph Apps
+        AND["Android app (mobile/)<br/>Expo Router, Notifee, native alarm module"]
+        IOS["iOS app (separate repo)"]
     end
 
-    %% ── API ──
-    subgraph API["🖥️ FastAPI Server"]
-        B1[POST /start-alarm]
-        B2[POST /start-player-alarm]
-        B3[POST /set_alarm\npersist to DB]
-        B4[POST /register-token]
-        B5[POST /settings/teams\nPOST /settings/players\nPOST /settings/global-radar]
+    subgraph Server["FastAPI server (server/), one process on Railway"]
+        API["HTTP API<br/>main.py + routers/"]
+        POLL["Alarm poller<br/>asyncio task, every 60 s"]
+        BBR["Basketball radar<br/>thread, every 10 s"]
+        FBR["Football radar<br/>thread, every 25 s"]
+        WS["BSD live WebSocket<br/>live football events"]
+        DEDUP["_fire_once dedup<br/>memory + fired_alerts table"]
     end
 
-    %% ── THREADS ──
-    subgraph THREADS["⚙️ Background Threads"]
-        C1["🏀 Manual Game Thread\n(one per alarm)\n• Wait tip-off\n• Poll ESPN every 60s\n• Fire when diff ≤ threshold"]
-        C2["👤 Manual Player Thread\n(one per alarm)\n• Wait tip-off\n• Poll ESPN every 60s\n• Fire on pts / TD condition"]
-        C3["📡 Radar Thread\n(single, continuous)\n• Fetch ESPN once per 60s\n• Check ALL users × ALL games\n• Favorite Teams → game alert\n• Favorite Players → stat alert\n• Historical Mode → rare stat alert\n• _fire_once() dedup"]
-        C4["🔄 DB Poller\n(async task, every 60s)\n• Safety net for alarms\n  without an active thread\n• Marks is_active=False after firing"]
-    end
+    DB[("PostgreSQL<br/>db.py")]
+    SRC["Sports data<br/>BSD first, 365scores fallback"]
+    FCM["Firebase Cloud Messaging"]
 
-    %% ── DEDUP ──
-    subgraph DEDUP["🔒 Dedup (_fire_once)"]
-        D1[Check in-memory set\n_FIRED_ALERTS]
-        D2[Check fired_alerts table in DB]
-        D3{Already fired\ntoday?}
-        D4[Skip – do not send]
-        D5[Add to memory + DB\nProceed to send]
-    end
-
-    %% ── FCM ──
-    subgraph FCM["🔔 Firebase FCM"]
-        E1["Data-only message\n{ title, body, channel_id,\n  alert_type, sound }\npriority = high"]
-        E2{App state?}
-        E3[FOREGROUND\nonMessage]
-        E4[BACKGROUND\nonBackgroundEvent\nDELIVERED]
-        E5[KILLED\nsetBackgroundMessageHandler]
-    end
-
-    %% ── NOTIFICATION ──
-    subgraph NOTIF["🔊 On-Device Notification"]
-        F1[Notifee.displayNotification\nchannel: classic_alarm\nDISMISS button]
-        F2[startAlarmSound\nSTREAM_ALARM\nbypasses silent mode]
-        F3{User action}
-        F4[Tap notification\nor DISMISS]
-        F5[stopAlarmSound\ncancelAllNotifications\nfireConfetti]
-    end
-
-    %% ── DATABASE ──
-    subgraph DB["🗄️ PostgreSQL"]
-        G1[alarms\none-shot\nis_active=False after fire]
-        G2[favorites\npersistent players]
-        G3[favorite_teams\npersistent teams]
-        G4[user_preferences\nradar config per user]
-        G5[fired_alerts\ndedup keys\nsurvives restart]
-    end
-
-    %% ── ESPN ──
-    subgraph ESPN["🌐 ESPN Hidden API"]
-        H1[Scoreboard\nlive scores + quarters]
-        H2[Game Summary\nboxscore + player stats]
-        H3[Teams + Rosters\ncached at startup]
-    end
-
-    %% ── CONNECTIONS ──
-    A1 --> B1
-    A1 --> B3
-    A2 --> B2
-    A2 --> B3
-    A3 --> B5
-    A4 --> B4
-
-    B1 --> C1
-    B2 --> C2
-    B3 --> G1
-    B4 --> G4
-    B5 --> G2
-    B5 --> G3
-    B5 --> G4
-
-    C1 --> H1
-    C2 --> H1
-    C2 --> H2
-    C3 --> H1
-    C3 --> H2
-    C4 --> H1
-    C4 --> G1
-
-    G4 --> C3
-    G2 --> C3
-    G3 --> C3
-
-    C1 --> DEDUP
-    C2 --> DEDUP
-    C3 --> DEDUP
-    C4 --> DEDUP
-
-    D1 --> D3
-    D2 --> D3
-    D3 -->|Yes| D4
-    D3 -->|No| D5
-
-    D5 --> E1
-    D5 --> G5
-
-    E1 --> E2
-    E2 --> E3
-    E2 --> E4
-    E2 --> E5
-
-    E3 --> F1
-    E4 --> F2
-    E5 --> F1
-    E5 --> F2
-
-    F1 --> F3
-    F2 --> F3
-    F3 --> F4
-    F4 --> F5
-
-    %% ── SERVER RESTART RECOVERY ──
-    G1 -->|"on server restart\n_restart_alarm_threads_from_db"| C1
-    G1 -->|"on server restart\n_restart_alarm_threads_from_db"| C2
-    G5 -->|"on server restart\n_load_fired_alerts_from_db"| D1
-
-    %% ── STYLES ──
-    style MOBILE fill:#1a3451,stroke:#4d8cf5,color:#e6edf3
-    style API fill:#0d1f35,stroke:#4d8cf5,color:#e6edf3
-    style THREADS fill:#0d2a1f,stroke:#3fb950,color:#e6edf3
-    style DEDUP fill:#1a2a0d,stroke:#f0a500,color:#e6edf3
-    style FCM fill:#2a1a0d,stroke:#FF6B00,color:#e6edf3
-    style NOTIF fill:#2a0d0d,stroke:#c9082a,color:#e6edf3
-    style DB fill:#1a0d2a,stroke:#9b59b6,color:#e6edf3
-    style ESPN fill:#0d1a2a,stroke:#6b8aad,color:#e6edf3
+    AND & IOS -->|"settings, alarms, favorites, push token"| API
+    API <--> DB
+    POLL & BBR & FBR --> SRC
+    WS --> FBR
+    POLL & BBR & FBR --> DEDUP --> FCM
+    DEDUP <--> DB
+    FCM -->|"data-only message"| AND
+    FCM -->|"APNs alert"| IOS
 ```
+
+## Server
+
+### One process, on purpose
+
+The server runs as a **single uvicorn worker**. The background monitors and the BSD WebSocket live inside the web process (started from `lifespan` in `main.py`). A second worker would start a second copy of every monitor and send every alert twice.
+
+Startup, in order:
+
+1. `db._init_db()` creates missing tables and runs small additive migrations.
+2. Today's fired-alert keys are loaded from the database (`store._load_fired_alerts_from_db`), so a restart never re-sends an alert.
+3. Old and stale alarms are cleaned up.
+4. Cache warmers start: rosters, today's games, the football search index, the feed.
+5. The basketball radar, the football radar and the BSD WebSocket client start.
+6. The alarm poller task starts.
+
+### Module map
+
+| Module | Responsibility |
+|---|---|
+| `main.py` | App, startup, the alarm poller, the basketball radar's user feed, and the endpoints not yet moved to `routers/` (settings, feed, games, football data, calendar, Watch Score) |
+| `routers/` | Endpoint groups: football favorites, football alarms, pause/resume, admin, health. `main.py` includes each one where its section used to be, so the route order never changes |
+| `db.py` | Engine, all ORM models, schema setup. Callers read `db.engine` at call time, so tests can swap in a throwaway database |
+| `store.py` | Database helpers that run outside requests: the callbacks `monitor.py` uses, token migration, startup cleanup |
+| `basketball_leagues.py` | Which league a team or alarm belongs to, league list parsing, game-id translation |
+| `monitor.py` | Basketball radar (favorites, global radar, historical mode), `_fire_once` dedup, FCM sending |
+| `soccer_monitor.py` | Football radar: drama, match moments, favorites, competitions, historic moments |
+| `basketball_source.py`, `soccer_source.py` | One data cascade per sport: BSD where it covers the league, 365scores as fallback. Ids are source-tagged (`bsd-123`, `s365-456`) so the rest of the code doesn't care where data came from |
+| `bzzoiro_adapter.py`, `bsd_basketball.py`, `bsd_websocket.py` | BSD (Bzzoiro Sports Data) clients: REST and the live WebSocket |
+| `score365_adapter.py`, `score365_soccer_adapter.py`, `score365/` | 365scores clients |
+| `watch_score.py` | Basketball Watch Score (1-10) from play-by-play, with a per-quarter fallback for leagues without play-by-play |
+| `drama_engine.py` | Football drama score (0-10): game state, momentum, late events, stakes |
+| `calendar_scope.py`, `calendar_ics.py` | Calendar subscriptions (webcal / ICS) |
+| `i18n.py`, `team_names_he.py` | Notification text in English and Hebrew, Hebrew team names |
+
+`monitor.py` never imports `main.py`. `main.py` hands it the database helpers at startup (`register_db_*`), which keeps the import graph one-way.
+
+### Watching games
+
+| Loop | What it watches | How often |
+|---|---|---|
+| Alarm poller (`main._alarm_poller`) | One-shot basketball alarms (score gap, player stats) | Every 60 s while alarms are active. With none active, it sleeps until the next tip-off (up to 6 h when no games are scheduled) |
+| Basketball radar (`monitor`) | Every user's favorite teams and players, the global radar, historical mode | Every 10 s |
+| Football radar (`soccer_monitor`) | Football alarms, followed clubs, players and competitions | Every 25 s, plus live events from the BSD WebSocket |
+
+### Firing an alert exactly once
+
+Every alert goes through `monitor._fire_once(key, token)`:
+
+- The key includes the user's token and the **alert day**, so different users never block each other.
+- The alert day doesn't roll over mid-game (`_ALERT_DAY_ROLLOVER`). A late game that crosses midnight keeps the same day.
+- Keys live in an in-memory set and in the `fired_alerts` table. Startup loads today's keys back and deletes older ones.
+
+### Push messages
+
+`monitor._send_push_notification` sends a **data-only** FCM message (`title`, `body`, `channel_id`, `alert_type`, `sound`) with high priority:
+
+- **Android:** the app wakes up and builds the notification itself with Notifee on the alarm channel. That is what lets it ring in silent mode and show a full-screen alert.
+- **iOS:** the same message carries an APNs alert with the sound file.
+
+A token that Firebase reports as unregistered deactivates that token's alarms, but keeps its favorites and settings. When the app registers a new token and sends the old one (`/register-token`), every row moves to the new token (`store._migrate_token`).
+
+### Shipped apps come first
+
+Android 2.0.0 and the iOS builds already in users' hands call this API, and they can't be updated all at once. So:
+
+- Endpoints and response shapes are not removed while any shipped build may call them. The `/epg` endpoints, for example, return empty but valid answers for builds that still ask for a TV guide.
+- Refactors are checked by comparing the full route table and OpenAPI schema with production's.
+- Database changes are additive, with defaults (`_init_db`).
+
+### Database
+
+| Table | Holds |
+|---|---|
+| `alarms` | One-shot basketball alarms (game or player) |
+| `favorites`, `favorite_teams`, `favorite_leagues` | Basketball favorites with each one's alert settings |
+| `user_preferences` | Global radar, historical mode, language, sound channel |
+| `soccer_alarms` | One-shot football alarms |
+| `soccer_favorites`, `soccer_favorite_teams`, `soccer_favorite_competitions` | Football favorites and their criteria |
+| `soccer_historic_prefs` | Football historic-moment preferences |
+| `fired_alerts` | Dedup keys for the current alert day |
+| `notification_history` | Sent notifications (the in-app history) |
+| `watch_score_cache` | Computed Watch Scores |
+| `calendar_subscriptions` | Calendar feed tokens and scopes |
+
+## Android app
+
+| Path | Role |
+|---|---|
+| `app/(tabs)/` | Expo Router tabs: Feed, Sports, Active. Favorites and Settings open from the side drawer |
+| `app/(tabs)/index.tsx` | Hidden start route: runs `useAlarmStartup` and redirects to Feed |
+| `hooks/use-alarm-startup.ts` | Creates the alarm channel, gets the FCM token and registers it, shows alerts that arrive while the app is open |
+| `firebaseMessaging.js` | Handles pushes while the app is in the background or closed |
+| `alarmSoundHandler.ts` | Starts and stops the alarm sound through the native module |
+| `plugins/` | Expo config plugins: the native `AlarmChannel` module (alarm audio stream), full-screen intent, screen wake, sound files, SDK versions |
+| `services/api.ts` | The one place that talks to the server |
+| `components/`, `context/`, `i18n/` | UI pieces, theme and language state, English and Hebrew strings |
+
+## Testing and CI
+
+- **Server:** `ruff` and `pytest` on every push, including a schema test against a real PostgreSQL 16. The tests cover alarm conditions, dedup, radar timing around midnight, pause, calendar scope, Watch Score and more. Tests that call live providers are skipped unless their keys are set.
+- **App:** TypeScript type check, ESLint, and a full Android bundle (`expo export`) on every push that touches `mobile/`.
