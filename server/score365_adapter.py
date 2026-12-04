@@ -12,7 +12,7 @@ Supports NBA and Euroleague via competition IDs.
 import time
 import logging
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 from score365.client import Client365
 from score365.scraper import get_game_detail, extract_box_score
@@ -487,7 +487,7 @@ def next_game_start(leagues: list[str] | None = None) -> datetime | None:
     """
     if leagues is None:
         leagues = list(COMPETITION_IDS.keys())
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     earliest: datetime | None = None
     for league in leagues:
         comp_id = COMPETITION_IDS.get(league)
@@ -504,7 +504,7 @@ def next_game_start(leagues: list[str] | None = None) -> datetime | None:
             try:
                 dt = datetime.fromisoformat(raw)
                 if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
+                    dt = dt.replace(tzinfo=UTC)
             except ValueError:
                 continue
             # statusGroup: 2=pre, 3=live, 4=post — only consider pre-game

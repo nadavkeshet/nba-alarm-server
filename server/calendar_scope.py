@@ -18,7 +18,7 @@ calendar endpoint's own 5-minute response cache is the real TTL.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import soccer_source
 
@@ -76,8 +76,8 @@ def _all_bball_slugs() -> list[str]:
 
 # ── window ──────────────────────────────────────────────────────────────────
 
-def _today() -> "datetime.date":
-    return datetime.now(timezone.utc).date()
+def _today() -> datetime.date:
+    return datetime.now(UTC).date()
 
 
 def _window_dates() -> list[str]:

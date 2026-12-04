@@ -8,7 +8,7 @@ out of the radar and its dedup records were forgotten. It now rolls over at
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 from sqlalchemy import create_engine
@@ -29,7 +29,7 @@ class _FrozenDatetime(datetime):
 
 
 def _freeze(monkeypatch, iso_utc: str) -> None:
-    _FrozenDatetime.frozen = datetime.fromisoformat(iso_utc).replace(tzinfo=timezone.utc)
+    _FrozenDatetime.frozen = datetime.fromisoformat(iso_utc).replace(tzinfo=UTC)
     monkeypatch.setattr(monitor, "datetime", _FrozenDatetime)
     monkeypatch.setattr(main, "datetime", _FrozenDatetime)
 
@@ -126,9 +126,9 @@ def test_restart_after_eastern_midnight_does_not_resend(monkeypatch):
     main._Base.metadata.create_all(engine)
     with Session(engine) as session:
         session.add(main.FiredAlertDB(key="20261204_userA_401_fav_q4",
-                                      fired_at=datetime(2026, 12, 5, 4, 50, tzinfo=timezone.utc)))
+                                      fired_at=datetime(2026, 12, 5, 4, 50, tzinfo=UTC)))
         session.add(main.FiredAlertDB(key="20261203_userA_399_fav_q4",
-                                      fired_at=datetime(2026, 12, 4, 4, 50, tzinfo=timezone.utc)))
+                                      fired_at=datetime(2026, 12, 4, 4, 50, tzinfo=UTC)))
         session.commit()
     monkeypatch.setattr(main, "engine", engine)
     monkeypatch.setattr(monitor, "_FIRED_ALERTS", set())

@@ -6,7 +6,7 @@ alarm, no matter how many users watch the same games.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 from sqlalchemy import create_engine
@@ -33,7 +33,7 @@ def _game(gid, state="in", period=4, home=100, away=97):
 
 
 def _eastern(days_offset=0) -> str:
-    dt = datetime.now(timezone.utc) - timedelta(hours=5) + timedelta(days=days_offset)
+    dt = datetime.now(UTC) - timedelta(hours=5) + timedelta(days=days_offset)
     return dt.strftime("%Y%m%d")
 
 

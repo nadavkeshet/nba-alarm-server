@@ -17,7 +17,7 @@ import json
 import time
 import logging
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from i18n import (t_title, t_body_game, t_body_period_start, t_body_scoring,
                   t_body_early_pts, t_body_triple_double,
                   t_body_historic_scoring, t_body_historic_threes, t_body_quad)
@@ -270,7 +270,7 @@ _ALERT_DAY_ROLLOVER = timedelta(hours=8)
 
 def _alert_day() -> str:
     """Current alert day as YYYYMMDD (see _ALERT_DAY_ROLLOVER)."""
-    return (datetime.now(timezone.utc) - _ALERT_DAY_ROLLOVER).strftime("%Y%m%d")
+    return (datetime.now(UTC) - _ALERT_DAY_ROLLOVER).strftime("%Y%m%d")
 
 
 def _fire_once(key: str, token: str = "") -> bool:
@@ -349,7 +349,7 @@ def _register_player_alarm(
             "pts_threshold": pts_threshold,
             "alert_type":    alert_type,
             "status":        "scheduled",
-            "started_at":    datetime.now(timezone.utc).isoformat(),
+            "started_at":    datetime.now(UTC).isoformat(),
         }
         _player_stop_events[key] = stop
     return stop
@@ -817,7 +817,7 @@ def _wait_for_tipoff(
     if quarter == 0:
         start_time = _parse_nba_start_time(event)
         if start_time:
-            secs = (start_time - datetime.now(timezone.utc)).total_seconds() - 60
+            secs = (start_time - datetime.now(UTC)).total_seconds() - 60
             if secs > 0:
                 h, m = int(secs // 3600), int((secs % 3600) // 60)
                 log.info("Game starts in %dh %02dm. Sleeping until 1 min before tip-off...", h, m)
@@ -1437,7 +1437,7 @@ _GAMES_CACHE_TTL: int = 10  # seconds
 
 def _eastern_today() -> str:
     """Current US Eastern date as YYYYMMDD string."""
-    return (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y%m%d")
+    return (datetime.now(UTC) - timedelta(hours=5)).strftime("%Y%m%d")
 
 
 def get_today_games() -> list[dict]:

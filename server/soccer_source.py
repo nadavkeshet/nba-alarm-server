@@ -22,7 +22,7 @@ This is the ID iOS and the alarm engine use everywhere — it's source-agnostic.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, UTC
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -668,11 +668,11 @@ def _kickoff_local_date(kickoff: str | None, tz: ZoneInfo = _DEFAULT_TZ) -> str 
     try:
         # Accept both '...Z' and '+00:00' suffixes
         if kickoff.endswith("Z"):
-            dt = datetime.fromisoformat(kickoff[:-1]).replace(tzinfo=timezone.utc)
+            dt = datetime.fromisoformat(kickoff[:-1]).replace(tzinfo=UTC)
         else:
             dt = datetime.fromisoformat(kickoff)
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
         return dt.astimezone(tz).date().isoformat()
     except Exception:
         return None
@@ -1104,7 +1104,7 @@ def _period_anchor_from_clock(time_obj: dict, period: int | None,
     # Anchor to WHEN this clock reading was received (ref_uts), not "now" — the
     # snapshot's minute:second can be up to BSD's ~30 s push interval stale, and
     # anchoring to now would bake that staleness in as a constant lag.
-    ref = ref_uts if ref_uts is not None else int(datetime.now(timezone.utc).timestamp())
+    ref = ref_uts if ref_uts is not None else int(datetime.now(UTC).timestamp())
     return ref - within_period_sec
 
 
@@ -1841,7 +1841,7 @@ def _build_365_xg_timeline(shotmap: list[dict]) -> tuple[list[dict], list[dict],
     momentum: list[dict] = []
     if per_min:
         last = max(per_min)
-        for m in range(0, last + 1):
+        for m in range(last + 1):
             wh = sum(per_min.get(k, (0.0, 0.0))[0] for k in range(max(0, m - 4), m + 1))
             wa = sum(per_min.get(k, (0.0, 0.0))[1] for k in range(max(0, m - 4), m + 1))
             tot = wh + wa

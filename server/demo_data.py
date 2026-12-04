@@ -22,7 +22,7 @@ DEMO_ENABLED = bool(os.getenv("SCREENSHOT_DEMO"))
 
 def _iso(ts: float) -> str:
     return datetime.datetime.fromtimestamp(
-        ts, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        ts, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S+00:00")
 
 
 def _kickoff_live(minute: int) -> str:

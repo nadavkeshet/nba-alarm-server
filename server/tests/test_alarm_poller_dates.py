@@ -9,7 +9,7 @@ the poller; only the clock, the 365scores payload and FCM are faked.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from types import SimpleNamespace
 
 import pytest
@@ -79,7 +79,7 @@ def world(monkeypatch):
     monkeypatch.setattr(main.asyncio, "sleep", stop_after_cycle)
 
     def now(iso):
-        _Clock.frozen = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc)
+        _Clock.frozen = datetime.fromisoformat(iso).replace(tzinfo=UTC)
         monkeypatch.setattr(monitor, "_games_cache", [])
 
     def arm(gid, day, *, max_diff=5, start_quarter=4, league="nba", token="tok"):

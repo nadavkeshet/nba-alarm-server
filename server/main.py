@@ -5,9 +5,8 @@ import secrets
 import threading
 import time
 from contextlib import asynccontextmanager, nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
-from typing import Optional
 
 log = logging.getLogger("nba_monitor")
 
@@ -117,7 +116,7 @@ class Alarm(_Base):
     notify_at_start  = Column(Boolean, default=False, nullable=False)
     game_date        = Column(String,  nullable=True)   # "YYYYMMDD" — None means today
     is_active        = Column(Boolean, default=True, nullable=False)
-    created_at     = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at     = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class FavoritePlayerDB(_Base):
@@ -140,7 +139,7 @@ class FavoritePlayerDB(_Base):
     skip_euroleague_evening = Column(Boolean, default=False, nullable=False)
     paused          = Column(Boolean, default=False, nullable=False)
     alt_team_ids    = Column(String,  nullable=True)   # comma-sep alternate provider ids
-    created_at      = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at      = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class FavoriteTeamDB(_Base):
@@ -160,7 +159,7 @@ class FavoriteTeamDB(_Base):
     notify_at_start  = Column(Boolean, default=False, nullable=False)
     paused           = Column(Boolean, default=False, nullable=False)
     alt_team_ids     = Column(String,  nullable=True)   # comma-sep other provider ids
-    created_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class FavoriteLeagueDB(_Base):
@@ -178,7 +177,7 @@ class FavoriteLeagueDB(_Base):
     alert_type       = Column(String,  nullable=True, default='silent')
     notify_at_start  = Column(Boolean, default=False, nullable=False)
     paused           = Column(Boolean, default=False, nullable=False)
-    created_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class FiredAlertDB(_Base):
@@ -201,7 +200,7 @@ class NotificationHistoryDB(_Base):
     user_token = Column(String, nullable=False, index=True)
     title     = Column(String, nullable=False)
     body      = Column(String, nullable=False)
-    sent_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    sent_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class UserPreferenceDB(_Base):
@@ -223,7 +222,7 @@ class UserPreferenceDB(_Base):
     hist_quad_double        = Column(Boolean, default=False,   nullable=False)
     sound_channel           = Column(String,  default="classic_alarm", nullable=False)
     language                = Column(String,  default="en", nullable=False)
-    created_at              = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at              = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 # ── v3 Soccer ORM ──────────────────────────────────────────────────────────────
@@ -248,7 +247,7 @@ class SoccerAlarmDB(_Base):
     config          = Column(_JSONB,  nullable=False, default=dict)
     alert_type      = Column(String,  nullable=False, default="alarm")
     is_active       = Column(Boolean, nullable=False, default=True)
-    created_at      = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at      = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     fired_at        = Column(DateTime(timezone=True), nullable=True)
 
 
@@ -268,7 +267,7 @@ class SoccerFavoritePlayerDB(_Base):
     config       = Column(_JSONB, nullable=False, default=dict)
     alert_type   = Column(String, nullable=False, default="alarm")
     paused       = Column(Boolean, nullable=False, default=False)
-    created_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class SoccerFavoriteTeamDB(_Base):
@@ -290,7 +289,7 @@ class SoccerFavoriteTeamDB(_Base):
     # applies ALL enabled criteria to the team's matches; when null it falls back
     # to the legacy drama_threshold + notify_at_kickoff behavior.
     config            = Column(_JSONB,  nullable=True)
-    created_at        = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at        = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class SoccerFavoriteCompetitionDB(_Base):
@@ -309,7 +308,7 @@ class SoccerFavoriteCompetitionDB(_Base):
     # Full per-match criteria applied to EVERY match in the competition (same
     # shape as a per-match alarm config). Null → legacy drama+kickoff behavior.
     config            = Column(_JSONB,  nullable=True)
-    created_at        = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at        = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class WatchScoreCacheDB(_Base):
@@ -335,7 +334,7 @@ class WatchScoreCacheDB(_Base):
     clutch        = Column(Float)
     overtime      = Column(Boolean, default=False)
     buzzer_beater = Column(Boolean, default=False)
-    computed_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    computed_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class CalendarSubscriptionDB(_Base):
@@ -348,8 +347,8 @@ class CalendarSubscriptionDB(_Base):
     scope      = Column(String, nullable=False)              # favorites|custom|all|world_cup
     params     = Column(_JSONB, nullable=False, default=dict)
     revoked    = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 class SoccerHistoricPrefDB(_Base):
@@ -363,7 +362,7 @@ class SoccerHistoricPrefDB(_Base):
     enabled     = Column(Boolean, nullable=False, default=False)
     alert_type  = Column(String,  nullable=False, default="silent")
     categories  = Column(_JSONB,  nullable=False, default=dict)   # {category_key: bool}
-    updated_at  = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at  = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
 
 def _mint_calendar_token() -> str:
@@ -829,7 +828,7 @@ def _persist_fired_alert(key: str) -> None:
         with Session(engine) as session:
             existing = session.get(FiredAlertDB, key)
             if existing is None:
-                session.add(FiredAlertDB(key=key, fired_at=datetime.now(timezone.utc)))
+                session.add(FiredAlertDB(key=key, fired_at=datetime.now(UTC)))
                 session.commit()
     except Exception as exc:
         log.warning("DB: _persist_fired_alert failed for %s: %s", key, exc)
@@ -886,7 +885,7 @@ def _purge_old_alarms() -> None:
     if engine is None:
         return
     try:
-        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        cutoff = datetime.now(UTC) - timedelta(days=7)
         with Session(engine) as session:
             deleted = (
                 session.query(Alarm)
@@ -1289,8 +1288,8 @@ def _started_long_ago(event: dict) -> bool:
     except (TypeError, ValueError):
         return False
     if start.tzinfo is None:
-        start = start.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc) - start > _GAME_MAX_DURATION
+        start = start.replace(tzinfo=UTC)
+    return datetime.now(UTC) - start > _GAME_MAX_DURATION
 
 
 async def _alarm_poller() -> None:
@@ -1323,7 +1322,7 @@ async def _alarm_poller() -> None:
                            .all()
                 )
 
-            now_eastern = datetime.now(timezone.utc) - timedelta(hours=5)
+            now_eastern = datetime.now(UTC) - timedelta(hours=5)
             yesterday_str = (now_eastern - timedelta(days=1)).strftime("%Y%m%d")
             tomorrow_str  = (now_eastern + timedelta(days=1)).strftime("%Y%m%d")
 
@@ -1462,7 +1461,7 @@ async def _alarm_poller() -> None:
             alarm_leagues = list({alarm.league or "nba" for alarm in alarms}) if alarms else None
             nxt = await asyncio.to_thread(next_game_start, alarm_leagues)
             if nxt is not None:
-                secs = (nxt - datetime.now(timezone.utc)).total_seconds() - 120
+                secs = (nxt - datetime.now(UTC)).total_seconds() - 120
                 secs = max(60.0, min(secs, 3600.0))  # clamp: 1 min – 1 hour
                 log.info("Poller: next game at %s — sleeping %.0f s", nxt.isoformat(), secs)
                 await asyncio.sleep(secs)
@@ -1492,7 +1491,7 @@ def _restart_alarm_threads_from_db() -> None:
             if not active_alarms:
                 return
 
-            yesterday_str = (datetime.now(timezone.utc) - timedelta(hours=5, days=1)).strftime("%Y%m%d")
+            yesterday_str = (datetime.now(UTC) - timedelta(hours=5, days=1)).strftime("%Y%m%d")
             expired = 0
             for row in active_alarms:
                 if row.game_date and row.game_date < yesterday_str:
@@ -1891,9 +1890,9 @@ class AlarmRequest(BaseModel):
     alert_type: str         = "alarm"
     home_team_id: str       = ""
     away_team_id: str       = ""
-    league: Optional[str]   = None    # explicit from iOS; falls back to lookup
+    league: str | None   = None    # explicit from iOS; falls back to lookup
     notify_at_start: bool   = False
-    game_date: Optional[str] = None   # "YYYYMMDD" for future-day alarms
+    game_date: str | None = None   # "YYYYMMDD" for future-day alarms
 
 
 @app.post("/start-alarm")
@@ -1978,8 +1977,8 @@ class PlayerAlarmRequest(BaseModel):
     alert_type: str       = "alarm"
     home_team_id: str     = ""
     away_team_id: str     = ""
-    league: Optional[str] = None
-    game_date: Optional[str] = None   # "YYYYMMDD" for future-day alarms
+    league: str | None = None
+    game_date: str | None = None   # "YYYYMMDD" for future-day alarms
 
 
 @app.post("/start-player-alarm")
@@ -2094,13 +2093,13 @@ def test_player_alarm(
 ):
     threading.Thread(
         target=start_player_monitoring_job,
-        kwargs=dict(
-            game_id="test", game_name="Test Game",
-            player_id="test", player_name=player_name,
-            push_token=push_token, sound_channel=sound_channel,
-            condition=condition, pts_threshold=pts_threshold,
-            test_mode=True,
-        ),
+        kwargs={
+            "game_id": "test", "game_name": "Test Game",
+            "player_id": "test", "player_name": player_name,
+            "push_token": push_token, "sound_channel": sound_channel,
+            "condition": condition, "pts_threshold": pts_threshold,
+            "test_mode": True,
+        },
         daemon=True,
     ).start()
     return {
@@ -2251,7 +2250,7 @@ def get_settings(user_token: str = ""):
 _VALID_LEAGUES = {"nba", "euroleague", "eurocup", "bcl", "winner_league"}
 
 
-def _split_leagues(raw: Optional[str]) -> list[str]:
+def _split_leagues(raw: str | None) -> list[str]:
     """Parse the comma-separated user_preferences.radar_leagues column."""
     if not raw:
         return ["nba"]
@@ -2259,7 +2258,7 @@ def _split_leagues(raw: Optional[str]) -> list[str]:
     return parts or ["nba"]
 
 
-def _join_leagues(leagues: Optional[list[str]]) -> str:
+def _join_leagues(leagues: list[str] | None) -> str:
     """Serialize a leagues list to the comma-separated DB form, with validation."""
     if not leagues:
         return "nba"
@@ -2273,7 +2272,7 @@ class GlobalRadarSettings(BaseModel):
     max_diff:      int = 5
     start_quarter: int = 4
     alert_type:    str = "silent"
-    leagues:       Optional[list[str]] = None
+    leagues:       list[str] | None = None
 
 
 @app.post("/settings/global-radar")
@@ -2439,12 +2438,12 @@ class FavoritePlayer(BaseModel):
     user_token:     str = ""
     player_id:      str
     name:           str
-    team_id:        Optional[str]  = None
+    team_id:        str | None  = None
     team_ids:       list[str] = []
     league:         str = "nba"
-    total_pts:      Optional[int]  = None
-    early_pts_q:    Optional[int]  = None
-    early_pts:      Optional[int]  = None
+    total_pts:      int | None  = None
+    early_pts_q:    int | None  = None
+    early_pts:      int | None  = None
     td_watch:       bool           = False
     alert_type:     str            = "silent"
     broadcast_only: bool           = False
@@ -2477,7 +2476,7 @@ def upsert_player(req: FavoritePlayer):
                     alt_ids = [tid for tid in dict.fromkeys(req.team_ids) if tid and tid != req.team_id]
                     session.add(FavoritePlayerDB(
                         user_token=req.user_token, target_id=req.player_id,
-                        target_name=req.name, team_id=req.team_id, 
+                        target_name=req.name, team_id=req.team_id,
                         alt_team_ids=",".join(alt_ids) or None, league=league,
                         total_pts=req.total_pts,
                         early_pts_q=req.early_pts_q, early_pts=req.early_pts,
@@ -2576,7 +2575,7 @@ def update_soccer_historic(req: SoccerHistoricSettings):
                     row.enabled    = req.enabled
                     row.alert_type = req.alert_type
                     row.categories = cats
-                    row.updated_at = datetime.now(timezone.utc)
+                    row.updated_at = datetime.now(UTC)
                 else:
                     session.add(SoccerHistoricPrefDB(
                         user_token=req.user_token, enabled=req.enabled,
@@ -2657,9 +2656,9 @@ def leagues():
 
 @app.get("/games")
 def games(
-    date: Optional[str] = None,
+    date: str | None = None,
     league: str = "nba",
-    tz: Optional[str] = None,
+    tz: str | None = None,
 ):
     """Return games for a given date (YYYYMMDD) and league. Defaults to today NBA.
 
@@ -2755,7 +2754,7 @@ def _feed_empty_ttl(iso_date: str) -> float:
     return 900.0                            # 15 min
 
 
-def _feed_today_iso(tz: Optional[str]) -> str:
+def _feed_today_iso(tz: str | None) -> str:
     """Today's date in the REQUEST tz (falls back to US-Eastern, then UTC)."""
     if tz:
         try:
@@ -2767,10 +2766,10 @@ def _feed_today_iso(tz: Optional[str]) -> str:
         from monitor import _eastern_today
         return _yyyymmdd_to_iso(_eastern_today()) or ""
     except Exception:
-        return datetime.now(timezone.utc).date().isoformat()
+        return datetime.now(UTC).date().isoformat()
 
 
-def _feed_ttl(iso_date: str, tz: Optional[str] = None) -> float:
+def _feed_ttl(iso_date: str, tz: str | None = None) -> float:
     """TTL for a NON-empty feed day. Past = long (final scores don't change),
     today = short (live scores), future = medium (fixtures stable).
 
@@ -2789,7 +2788,7 @@ def _feed_ttl(iso_date: str, tz: Optional[str] = None) -> float:
     return 6 * 3600.0
 
 
-def _feed_cache_get(key: str) -> Optional[list]:
+def _feed_cache_get(key: str) -> list | None:
     hit = _feed_cache.get(key)
     if hit is not None and time.monotonic() < hit[0]:
         return hit[1]
@@ -2805,7 +2804,7 @@ def _feed_cache_put(key: str, payload: list, ttl: float) -> None:
     _feed_cache[key] = (time.monotonic() + ttl, payload)
 
 
-def _feed_basketball(league: str, iso_date: str, tz: Optional[str]) -> list[dict]:
+def _feed_basketball(league: str, iso_date: str, tz: str | None) -> list[dict]:
     key = f"bb|{league}|{iso_date}"
     exp = _empty_feed_cache.get(key)
     if exp is not None and time.monotonic() < exp:
@@ -2832,7 +2831,7 @@ def _feed_basketball(league: str, iso_date: str, tz: Optional[str]) -> list[dict
     return games
 
 
-def _feed_soccer(league: str, iso_date: str, tz: Optional[str]) -> list[dict]:
+def _feed_soccer(league: str, iso_date: str, tz: str | None) -> list[dict]:
     import demo_data
     if demo_data.DEMO_ENABLED and league == "world_cup":
         return demo_data.games()    # screenshot session: always show the staged WC matches
@@ -2953,7 +2952,7 @@ def feed(
     to: str = "",
     basketball: str = "",
     football: str = "",
-    tz: Optional[str] = None,
+    tz: str | None = None,
 ):
     """One-shot schedule fan-out across many leagues and a date range.
 
@@ -3201,9 +3200,9 @@ def _yyyymmdd_to_iso(s: str | None) -> str | None:
 
 @app.get("/soccer/games")
 def soccer_games(
-    date: Optional[str] = None,
+    date: str | None = None,
     league: str = "premier_league",
-    tz: Optional[str] = None,
+    tz: str | None = None,
 ):
     """Return soccer matches for a given date (YYYYMMDD or YYYY-MM-DD) and league.
     `league` is a slug from competition_map.json (premier_league, ucl, world_cup, etc.).
@@ -3743,7 +3742,7 @@ def basketball_league_standings(slug: str):
 
 
 @app.get("/soccer/live")
-def soccer_live(leagues: Optional[str] = None):
+def soccer_live(leagues: str | None = None):
     """All currently-live soccer matches across requested leagues
     (comma-separated slugs). Defaults to all 10 tracked competitions.
     """
@@ -3778,12 +3777,12 @@ _SOCCER_ALARM_TYPES = {
 class SoccerAlarmRequest(BaseModel):
     user_token: str
     alarm_type: str
-    match_id: Optional[str] = None       # canonical id ('bsd-372') — required for 'match' type
-    match_name: Optional[str] = None     # human-readable "Home vs Away" for display in Active tab
-    competition_id: Optional[str] = None # slug — used by radar-style alarms to scope
-    player_id: Optional[str] = None      # for hat_trick
-    threshold: Optional[float] = None    # interpretation depends on alarm_type
-    config: Optional[dict] = None        # alarm-type-specific overrides
+    match_id: str | None = None       # canonical id ('bsd-372') — required for 'match' type
+    match_name: str | None = None     # human-readable "Home vs Away" for display in Active tab
+    competition_id: str | None = None # slug — used by radar-style alarms to scope
+    player_id: str | None = None      # for hat_trick
+    threshold: float | None = None    # interpretation depends on alarm_type
+    config: dict | None = None        # alarm-type-specific overrides
     alert_type: str = "alarm"            # 'alarm' | 'silent'
 
 
@@ -3894,7 +3893,7 @@ def soccer_alarm_delete(alarm_id: int, user_token: str = ""):
     return {"status": "alarm_deactivated", "alarm_id": alarm_id}
 
 
-def _match_name_he(name: str | None) -> Optional[str]:
+def _match_name_he(name: str | None) -> str | None:
     """Best-effort Hebrew for a 'Home vs Away' match label (both sides must
     resolve, else None so the client keeps the English original)."""
     if not name:
@@ -3946,18 +3945,18 @@ def soccer_alarms_list(user_token: str = ""):
 class SoccerFavoritePlayerRequest(BaseModel):
     user_token: str
     player_id: str
-    player_name: Optional[str] = None
-    team_id: Optional[str] = None
+    player_name: str | None = None
+    team_id: str | None = None
     # Alt provider ids for this player. The upsert handler reads it; without
     # this field the endpoint 500'd because clients (iOS) don't send it.
-    team_ids: Optional[list[str]] = None
+    team_ids: list[str] | None = None
     # National-team tracking. Clients may pass either the resolved national-team
     # id (`country_id`) or just the nationality name (`country`); if neither is
     # given the server resolves it from the player's detail. Any of these merges
     # the national team into the tracked id set so e.g. France's games show up.
-    country: Optional[str] = None
-    country_id: Optional[str] = None
-    config: Optional[dict] = None
+    country: str | None = None
+    country_id: str | None = None
+    config: dict | None = None
     alert_type: str = "alarm"
     paused: bool = False
 
@@ -3965,8 +3964,8 @@ class SoccerFavoritePlayerRequest(BaseModel):
 class SoccerFavoriteTeamRequest(BaseModel):
     user_token: str
     team_id: str
-    team_name: Optional[str] = None
-    competition_id: Optional[str] = None
+    team_name: str | None = None
+    competition_id: str | None = None
     team_ids: list[str] = []          # all provider ids for this club (incl. primary)
     competitions: list[str] = []      # all leagues this club plays in
     drama_threshold: float = 7.0
@@ -3976,7 +3975,7 @@ class SoccerFavoriteTeamRequest(BaseModel):
     # Full per-match criteria (drama_radar/late_drama/match_moments/card_penalty/
     # sensation) applied to every one of the team's matches. Optional — absent
     # keeps the legacy drama_threshold + notify_at_kickoff behavior.
-    config: Optional[dict] = None
+    config: dict | None = None
 
 
 class SoccerFavoriteCompetitionRequest(BaseModel):
@@ -3985,7 +3984,7 @@ class SoccerFavoriteCompetitionRequest(BaseModel):
     drama_threshold: float = 7.0
     alert_type: str = "silent"
     notify_at_kickoff: bool = False
-    config: Optional[dict] = None
+    config: dict | None = None
 
 
 def _require_token(user_token: str) -> None:
@@ -4029,9 +4028,9 @@ def soccer_fav_player_upsert(req: SoccerFavoritePlayerRequest):
 def _resolve_national_team_for_player(
     player_id: str,
     *,
-    country: Optional[str] = None,
-    country_id: Optional[str] = None,
-) -> Optional[str]:
+    country: str | None = None,
+    country_id: str | None = None,
+) -> str | None:
     """National-team id for a player. Resolution order: a client-supplied
     `country_id`, then BSD's direct `national_team_id` from player detail, then
     a nationality-name lookup (using `country` if supplied, else the player's
@@ -4056,7 +4055,7 @@ def _resolve_national_team_for_player(
         return None
 
 
-def _resolve_national_team_id(req: "SoccerFavoritePlayerRequest") -> Optional[str]:
+def _resolve_national_team_id(req: "SoccerFavoritePlayerRequest") -> str | None:
     """National-team id for a favorite-player upsert request."""
     return _resolve_national_team_for_player(
         req.player_id, country=req.country, country_id=req.country_id)
@@ -4292,7 +4291,7 @@ def calendar_subscribe(req: CalendarSubscribeRequest):
                 break
         if existing is not None:
             existing.params = params
-            existing.updated_at = datetime.now(timezone.utc)
+            existing.updated_at = datetime.now(UTC)
             token = existing.token
         else:
             token = _mint_calendar_token()
@@ -4516,7 +4515,7 @@ def _persist_watch_score(league: str, date_str: str, home: str, away: str, entry
             row.clutch        = entry.get("clutch")
             row.overtime      = bool(entry.get("overtime"))
             row.buzzer_beater = bool(entry.get("buzzer_beater"))
-            row.computed_at   = datetime.now(timezone.utc)
+            row.computed_at   = datetime.now(UTC)
             session.commit()
     except Exception as exc:
         log.warning("watch-scores: persist failed (%s): %s", key, exc)
@@ -4542,7 +4541,7 @@ def watch_score(home: str, away: str, date: str = "", league: str = "nba"):
 
 
 @app.get("/watch-scores")
-def watch_scores(date: str = "", league: str = "nba", tz: Optional[str] = None):
+def watch_scores(date: str = "", league: str = "nba", tz: str | None = None):
     """
     Batch: return watch scores for all finished games on a date for a league.
     Returns: { "scores": { "DEN_SA": { "score": 8.8, ... }, ... } }
@@ -4678,7 +4677,7 @@ def roster(game_id: str):
 
 
 @app.get("/game-summary")
-def game_summary(gameId: str, date: Optional[str] = None, league: Optional[str] = None):
+def game_summary(gameId: str, date: str | None = None, league: str | None = None):
     roster = fetch_game_summary_roster(gameId, date=date, league=league)
 
     # Attach live boxscore (player stats) to the response.

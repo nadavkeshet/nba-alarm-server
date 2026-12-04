@@ -3,7 +3,7 @@ through it, so it must fire each (user, alert, Eastern day) exactly once."""
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import pytest
 
@@ -36,7 +36,7 @@ def ledger(monkeypatch):
 
 
 def _freeze(monkeypatch, iso_utc: str):
-    _FrozenDatetime.frozen = datetime.fromisoformat(iso_utc).replace(tzinfo=timezone.utc)
+    _FrozenDatetime.frozen = datetime.fromisoformat(iso_utc).replace(tzinfo=UTC)
     monkeypatch.setattr(monitor, "datetime", _FrozenDatetime)
 
 
