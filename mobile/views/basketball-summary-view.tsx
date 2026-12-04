@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { useTheme } from '../context/ThemeContext';
-import { SERVER_URL } from '../config';
+import { apiGet } from '../services/api';
 
 interface BasketballGame {
   id: string;
@@ -70,9 +70,7 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
     const doFetch = async (showSpinner: boolean) => {
       if (showSpinner) setLoading(true);
       try {
-        const data = await fetch(
-          `${SERVER_URL}/basketball/event/${encodeURIComponent(game.id)}/summary`
-        ).then(r => r.ok ? r.json() : Promise.reject(r.status));
+        const data = await apiGet(`/basketball/event/${encodeURIComponent(game.id)}/summary`).then(r => r.ok ? r.json() : Promise.reject(r.status));
         const entry = { data, ts: Date.now() };
         _cache.set(game.id, entry);
         setSummary(data);
@@ -569,9 +567,7 @@ export async function prefetchBasketballSummary(gameId: string): Promise<void> {
     if (raw) return; // already cached
   } catch {}
   try {
-    const data = await fetch(
-      `${SERVER_URL}/basketball/event/${encodeURIComponent(gameId)}/summary`
-    ).then(r => r.ok ? r.json() : null);
+    const data = await apiGet(`/basketball/event/${encodeURIComponent(gameId)}/summary`).then(r => r.ok ? r.json() : null);
     if (data) {
       const entry = { data, ts: Date.now() };
       _cache.set(gameId, entry);

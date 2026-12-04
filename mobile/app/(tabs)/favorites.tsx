@@ -28,7 +28,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import Slider from '@react-native-community/slider';
 import { BasketballToggle } from '../../components/basketball-toggle';
 import { TeamBadge } from '../../components/TeamBadge';
-import { SERVER_URL } from '../../config';
+import { apiDelete, apiGet, apiPostJson } from '../../services/api';
 import { teamFullToHe } from '../../utils/teamNames';
 import { signal } from '../../utils/telemetry';
 import {
@@ -308,7 +308,7 @@ export default function FavoritesScreen() {
     AsyncStorage.getItem(ALL_TEAMS_CACHE_KEY)
       .then(raw => { if (raw) setAllTeams(JSON.parse(raw)); })
       .catch(() => {});
-    fetch(`${SERVER_URL}/all-teams-and-players`)
+    apiGet('/all-teams-and-players')
       .then(r => r.json())
       .then(resp => {
         const teams = resp.teams ?? [];
@@ -466,8 +466,8 @@ export default function FavoritesScreen() {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8_000);
       const [sRes, rRes] = await Promise.all([
-        fetch(`${SERVER_URL}/settings${tokenParam}`, { signal: ctrl.signal }),
-        fetch(`${SERVER_URL}/radar-status`, { signal: ctrl.signal }),
+        apiGet(`/settings${tokenParam}`, { signal: ctrl.signal }),
+        apiGet('/radar-status', { signal: ctrl.signal }),
       ]);
       clearTimeout(timer);
       const s: AppSettings = await sRes.json();
@@ -527,15 +527,9 @@ export default function FavoritesScreen() {
     setSettings(s => s ? { ...s, GlobalGameRadar: next } : s);
     setSaving(true);
     try {
-      await fetch(`${SERVER_URL}/settings/global-radar`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...next, user_token: userToken }),
-      });
+      await apiPostJson('/settings/global-radar', { ...next, user_token: userToken });
       if (next.enabled && !radarRunning) {
-        await fetch(`${SERVER_URL}/start-radar`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ push_token: '', sound_channel: 'classic_alarm' }),
-        });
+        await apiPostJson('/start-radar', { push_token: '', sound_channel: 'classic_alarm' });
         setRadarRunning(true);
       }
       Haptics.selectionAsync();
@@ -550,10 +544,7 @@ export default function FavoritesScreen() {
     setSettings(s => s ? { ...s, HistoricalMode: next } : s);
     setSaving(true);
     try {
-      await fetch(`${SERVER_URL}/settings/historical`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...next, user_token: userToken }),
-      });
+      await apiPostJson('/settings/historical', { ...next, user_token: userToken });
       Haptics.selectionAsync();
     } finally { setSaving(false); }
   };
@@ -580,10 +571,7 @@ export default function FavoritesScreen() {
     if (!requireToken()) return;
     setSaving(true);
     try {
-      const resp = await fetch(`${SERVER_URL}/settings/teams`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, user_token: userToken }),
-      });
+      const resp = await apiPostJson('/settings/teams', { ...payload, user_token: userToken });
       if (!resp.ok) {
         const msg = await resp.text().catch(() => '');
         showInfo('Save failed', msg || `Server error ${resp.status}`);
@@ -607,7 +595,7 @@ export default function FavoritesScreen() {
     if (!requireToken()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const q = `?user_token=${encodeURIComponent(userToken)}`;
-    await fetch(`${SERVER_URL}/settings/teams/${team_id}${q}`, { method: 'DELETE' });
+    await apiDelete(`/settings/teams/${team_id}${q}`);
     signal('Favorite.Team.Removed');
     setSettings(s => s ? { ...s, FavoriteTeams: s.FavoriteTeams.filter(ft => ft.team_id !== team_id) } : s);
     setTeamEdits(prev => { const n = { ...prev }; delete n[team_id]; return n; });
@@ -616,11 +604,7 @@ export default function FavoritesScreen() {
   const togglePauseTeam = async (team_id: string, currentPaused: boolean) => {
     if (!requireToken()) return;
     const next = !currentPaused;
-    await fetch(`${SERVER_URL}/settings/teams/${team_id}/pause`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_token: userToken, paused: next }),
-    });
+    await apiPostJson(`/settings/teams/${team_id}/pause`, { user_token: userToken, paused: next });
     signal('Favorites.Paused', { value: String(next) });
     setSettings(s => s ? {
       ...s,
@@ -631,11 +615,7 @@ export default function FavoritesScreen() {
   const pauseAllFavorites = async (paused: boolean) => {
     if (!requireToken()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    await fetch(`${SERVER_URL}/settings/favorites/pause-all`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_token: userToken, paused }),
-    });
+    await apiPostJson('/settings/favorites/pause-all', { user_token: userToken, paused });
     setSettings(s => s ? {
       ...s,
       FavoriteTeams:   s.FavoriteTeams.map(ft => ({ ...ft, paused })),
@@ -646,11 +626,7 @@ export default function FavoritesScreen() {
   const togglePausePlayer = async (player_id: string, currentPaused: boolean) => {
     if (!requireToken()) return;
     const next = !currentPaused;
-    await fetch(`${SERVER_URL}/settings/players/${player_id}/pause`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_token: userToken, paused: next }),
-    });
+    await apiPostJson(`/settings/players/${player_id}/pause`, { user_token: userToken, paused: next });
     signal('Favorites.Paused', { value: String(next) });
     setSettings(s => s ? {
       ...s,
@@ -715,10 +691,7 @@ export default function FavoritesScreen() {
     };
     setSaving(true);
     try {
-      const resp = await fetch(`${SERVER_URL}/settings/players`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const resp = await apiPostJson('/settings/players', payload);
       if (!resp.ok) {
         const msg = await resp.text().catch(() => '');
         showInfo('Save failed', msg || `Server error ${resp.status}`);
@@ -726,7 +699,7 @@ export default function FavoritesScreen() {
         return;
       }
       // Verify the write actually landed — server always returns 200 even on DB failure
-      const verifyResp = await fetch(`${SERVER_URL}/settings?user_token=${encodeURIComponent(userToken)}`);
+      const verifyResp = await apiGet(`/settings?user_token=${encodeURIComponent(userToken)}`);
       if (verifyResp.ok) {
         const verified = await verifyResp.json();
         if (!verified.FavoritePlayers?.[pickedPlayer.id]) {
@@ -789,10 +762,7 @@ export default function FavoritesScreen() {
     };
     setSaving(true);
     try {
-      await fetch(`${SERVER_URL}/settings/players`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      await apiPostJson('/settings/players', payload);
       setSettings(s => s ? {
         ...s,
         FavoritePlayers: {
@@ -837,7 +807,7 @@ export default function FavoritesScreen() {
     setPlayerEdits(prev => { const n = { ...prev }; delete n[player_id]; return n; });
     signal('Favorite.Player.Removed');
     const q = `?user_token=${encodeURIComponent(userToken)}`;
-    fetch(`${SERVER_URL}/settings/players/${player_id}${q}`, { method: 'DELETE' }).catch(() => {});
+    apiDelete(`/settings/players/${player_id}${q}`).catch(() => {});
   };
 
   // ── Soccer team CRUD ──────────────────────────────────────────

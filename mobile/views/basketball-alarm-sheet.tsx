@@ -19,7 +19,7 @@ import { useTheme, type AppColors } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { BasketballToggle } from '../components/basketball-toggle';
 import { TeamBadge } from '../components/TeamBadge';
-import { SERVER_URL } from '../config';
+import { apiGet, apiPostJson } from '../services/api';
 
 interface BasketballGame {
   id: string;
@@ -104,7 +104,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     } catch {}
 
     try {
-      const resp = await fetch(`${SERVER_URL}/all-teams-and-players`);
+      const resp = await apiGet('/all-teams-and-players');
       if (resp.ok) {
         const data = await resp.json();
         const allTeams: any[] = data.teams || [];
@@ -146,23 +146,19 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     try {
       const token = await AsyncStorage.getItem(FCM_TOKEN_KEY).catch(() => null);
       if (!token) { setSaveError('Push token unavailable. Restart the app.'); setSaving(false); return; }
-      const resp = await fetch(`${SERVER_URL}/start-alarm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          game_id:         game.id,
-          game_name:       `${game.awayTeam} at ${game.homeTeam}`,
-          league:          leagueId,
-          max_diff:        maxDiff,
-          start_quarter:   parseInt(startQuarter, 10),
-          notify_at_start: noCondition,
-          push_token:      token,
-          sound_channel:   ALARM_CHANNEL,
-          alert_type:      alertType,
-          home_team_id:    game.homeTeam,
-          away_team_id:    game.awayTeam,
-          game_date:       yyyymmdd,
-        }),
+      const resp = await apiPostJson('/start-alarm', {
+        game_id:         game.id,
+        game_name:       `${game.awayTeam} at ${game.homeTeam}`,
+        league:          leagueId,
+        max_diff:        maxDiff,
+        start_quarter:   parseInt(startQuarter, 10),
+        notify_at_start: noCondition,
+        push_token:      token,
+        sound_channel:   ALARM_CHANNEL,
+        alert_type:      alertType,
+        home_team_id:    game.homeTeam,
+        away_team_id:    game.awayTeam,
+        game_date:       yyyymmdd,
       });
       if (resp.ok) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -195,23 +191,19 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
       if (tdWatchEnabled) conditions.push({ condition: 'triple_double', pts_threshold: 0, quarter_deadline: 0 });
 
       const results = await Promise.all(conditions.map(cond =>
-        fetch(`${SERVER_URL}/start-player-alarm`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            game_id:          game.id,
-            game_name:        `${game.awayTeam} at ${game.homeTeam}`,
-            league:           leagueId,
-            player_id:        selectedPlayer.id,
-            player_name:      selectedPlayer.name,
-            push_token:       token,
-            sound_channel:    ALARM_CHANNEL,
-            condition:        cond.condition,
-            pts_threshold:    cond.pts_threshold,
-            quarter_deadline: cond.quarter_deadline,
-            alert_type:       alertType,
-            game_date:        yyyymmdd,
-          }),
+        apiPostJson('/start-player-alarm', {
+          game_id:          game.id,
+          game_name:        `${game.awayTeam} at ${game.homeTeam}`,
+          league:           leagueId,
+          player_id:        selectedPlayer.id,
+          player_name:      selectedPlayer.name,
+          push_token:       token,
+          sound_channel:    ALARM_CHANNEL,
+          condition:        cond.condition,
+          pts_threshold:    cond.pts_threshold,
+          quarter_deadline: cond.quarter_deadline,
+          alert_type:       alertType,
+          game_date:        yyyymmdd,
         })
       ));
       const failed = results.find(r => !r.ok);

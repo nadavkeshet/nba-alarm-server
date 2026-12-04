@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { SERVER_URL } from '../config';
+import { apiPostJson, apiUrl } from './api';
 import {
   SoccerMatch,
   SoccerMatchDetail,
@@ -40,7 +40,7 @@ const _SM_STORE = (l: string, d: string) => `sm_v1_${l}_${d}`;
 // ── Core fetch helper ─────────────────────────────────────────────────────────
 
 async function _get<T>(path: string, params?: Record<string, string>, timeoutMs = 12_000): Promise<T> {
-  const url = new URL(`${SERVER_URL}${path}`);
+  const url = new URL(apiUrl(path));
   if (params) {
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
   }
@@ -56,17 +56,13 @@ async function _get<T>(path: string, params?: Record<string, string>, timeoutMs 
 }
 
 async function _post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${SERVER_URL}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  const res = await apiPostJson(path, body);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return res.json() as Promise<T>;
 }
 
 async function _delete<T>(path: string, params?: Record<string, string>): Promise<T> {
-  const url = new URL(`${SERVER_URL}${path}`);
+  const url = new URL(apiUrl(path));
   if (params) {
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
   }

@@ -24,7 +24,7 @@ import { TeamBadge } from '../../components/TeamBadge';
 import { HamburgerButton } from '../../components/drawer-menu';
 import { RefreshBar } from '../../components/refresh-bar';
 
-import { SERVER_URL } from '../../config';
+import { apiDelete, apiGet, apiPostJson } from '../../services/api';
 import { translateGameName, teamFullToHe } from '../../utils/teamNames';
 import { listAlarms, deleteAlarm as deleteSoccerAlarm, getFavorites as getSoccerFavorites, deleteFavTeam as deleteSoccerFavTeam } from '../../services/soccer-service';
 import { unfollowTeam } from '../../services/follow-service';
@@ -331,13 +331,9 @@ export default function ActiveScreen() {
     if (!token) return;
     const next = !currentPaused;
     const endpoint = type === 'players'
-      ? `${SERVER_URL}/settings/players/${id}/pause`
-      : `${SERVER_URL}/settings/teams/${id}/pause`;
-    await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_token: token, paused: next }),
-    });
+      ? `/settings/players/${id}/pause`
+      : `/settings/teams/${id}/pause`;
+    await apiPostJson(endpoint, { user_token: token, paused: next });
     setData(prev => {
       if (!prev) return prev;
       if (type === 'players') {
@@ -416,7 +412,7 @@ export default function ActiveScreen() {
         if (!dataLoadedRef.current) setError('Push token unavailable. Please restart the app.');
         return;
       }
-      const resp = await fetch(`${SERVER_URL}/active-monitors?user_token=${encodeURIComponent(token)}`);
+      const resp = await apiGet(`/active-monitors?user_token=${encodeURIComponent(token)}`);
       if (!resp.ok) throw new Error(`Server returned ${resp.status}`);
       const raw = await resp.json();
       const d: ActiveMonitors = {
@@ -520,7 +516,7 @@ export default function ActiveScreen() {
     showConfirm(t('active.deleteConfirm'), () => {
       const token = tokenRef.current;
       const param = token ? `?user_token=${encodeURIComponent(token)}` : '';
-      fetch(`${SERVER_URL}/active-monitors/game/${alarm.game_id}${param}`, { method: 'DELETE' })
+      apiDelete(`/active-monitors/game/${alarm.game_id}${param}`)
         .then(() => load())
         .catch(e => console.error('Cancel game alarm error:', e));
     });
@@ -532,7 +528,7 @@ export default function ActiveScreen() {
       const token = tokenRef.current;
       const param = token ? `?user_token=${encodeURIComponent(token)}` : '';
       // A single DELETE cancels all condition threads for this player on the server
-      fetch(`${SERVER_URL}/active-monitors/player/${first.player_id}${param}`, { method: 'DELETE' })
+      apiDelete(`/active-monitors/player/${first.player_id}${param}`)
         .then(() => load())
         .catch(e => console.error('Cancel player alarm error:', e));
     });
@@ -542,9 +538,9 @@ export default function ActiveScreen() {
     showConfirm(t('active.deleteConfirm'), async () => {
       const token = tokenRef.current;
       if (!token) return;
-      const url = `${SERVER_URL}/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`;
+      const path = `/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`;
       try {
-        const resp = await fetch(url, { method: 'DELETE' });
+        const resp = await apiDelete(path);
         if (!resp.ok) return;
         setData(prev => prev ? {
           ...prev,
@@ -780,7 +776,7 @@ export default function ActiveScreen() {
                       const token = tokenRef.current;
                       if (!token) return;
                       await Promise.all(group.map(alarm =>
-                        fetch(`${SERVER_URL}/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`, { method: 'DELETE' })
+                        apiDelete(`/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`)
                       ));
                       setData(prev => prev ? {
                         ...prev,

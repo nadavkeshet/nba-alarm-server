@@ -48,7 +48,7 @@ import {
   hasAnyFollow,
 } from '../../services/follow-service';
 import type { FollowStore } from '../../services/follow-service';
-import { SERVER_URL } from '../../config';
+import { apiGet } from '../../services/api';
 import { dateLabel, dateRange, localDateStr, todayStr } from '../../utils/dates';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -101,7 +101,7 @@ async function fetchBballGames(leagueId: string, date: string): Promise<FeedBbal
           // Merge watch scores even for cached data (watchScore may be missing in old cache)
           if (cached.some(g => g.watchScore == null)) {
             try {
-              const ws = await fetch(`${SERVER_URL}/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
+              const ws = await apiGet(`/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
               if (ws.ok) {
                 const wsData = await ws.json();
                 for (const [k, v] of Object.entries(wsData.scores ?? {})) {
@@ -118,7 +118,7 @@ async function fetchBballGames(leagueId: string, date: string): Promise<FeedBbal
   }
 
   try {
-    const resp = await fetch(`${SERVER_URL}/games?date=${date}&league=${leagueId}`);
+    const resp = await apiGet(`/games?date=${date}&league=${leagueId}`);
     if (!resp.ok) return [];
     const data = await resp.json();
     const games: FeedBballGame[] = (data.games ?? []).map((ev: any) => {
@@ -161,7 +161,7 @@ async function fetchBballGames(leagueId: string, date: string): Promise<FeedBbal
     // Merge watch scores for finished games
     if (deduped.some(g => g.status === 'post')) {
       try {
-        const ws = await fetch(`${SERVER_URL}/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
+        const ws = await apiGet(`/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
         if (ws.ok) {
           const wsData = await ws.json();
           const scores: Record<string, number> = {};

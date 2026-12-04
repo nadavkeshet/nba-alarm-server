@@ -17,7 +17,7 @@ import {
 } from '@expo-google-fonts/inter';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, I18nManager, NativeModules, Platform, StyleSheet, View } from 'react-native';
-import { SERVER_URL } from '../config';
+import { apiGet, apiPostJson } from '../services/api';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import 'react-native-reanimated';
 import { triggerStop } from '../alarmSoundHandler';
@@ -34,7 +34,7 @@ I18nManager.forceRTL(false);
 
 // Warm up the server the instant the JS bundle evaluates — overlaps with React
 // tree initialization so the server is ready before any actual data requests fire.
-void fetch(`${SERVER_URL}/health`).catch(() => {});
+void apiGet('/health').catch(() => {});
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -112,14 +112,10 @@ export default function RootLayout() {
     const unsubTokenRefresh = messaging().onTokenRefresh(async (newToken) => {
       try {
         const oldToken = await AsyncStorage.getItem(FCM_TOKEN_KEY) ?? '';
-        await fetch(`${SERVER_URL}/register-token`, {
-          method:  'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify({
-            push_token:    newToken,
-            sound_channel: 'classic_alarm',
-            old_token:     oldToken,
-          }),
+        await apiPostJson('/register-token', {
+          push_token:    newToken,
+          sound_channel: 'classic_alarm',
+          old_token:     oldToken,
         });
         await AsyncStorage.setItem(FCM_TOKEN_KEY, newToken);
       } catch {}
