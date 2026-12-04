@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Dimensions, Text, TouchableOpacity, View } from 'react-native';
@@ -73,13 +74,18 @@ function TabIcon({ name, color, focused }: { name: IoniconName; color: string; f
 
 const HIDDEN_ON_ROUTES = new Set(['favorites', 'settings']);
 
-function CustomTabBar({ state, navigation, insets }: any) {
+// Hide the tab bar entirely on Alert Settings and Settings screens. The bar
+// lives in its own component so its hooks always run in the same order; it
+// unmounts while hidden, so its indicator state starts fresh when it returns.
+function CustomTabBar(props: BottomTabBarProps) {
+  const currentRouteName = props.state.routes[props.state.index]?.name ?? '';
+  if (HIDDEN_ON_ROUTES.has(currentRouteName)) return null;
+  return <VisibleTabBar {...props} />;
+}
+
+function VisibleTabBar({ state, navigation, insets }: any) {
   const { colors } = useTheme();
   const { t }      = useLanguage();
-
-  // Hide the tab bar entirely on Alert Settings and Settings screens
-  const currentRouteName = state.routes[state.index]?.name ?? '';
-  if (HIDDEN_ON_ROUTES.has(currentRouteName)) return null;
 
   const tabWidth = (SCREEN_WIDTH - TAB_BAR_MX * 2) / N_TABS;
 
