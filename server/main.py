@@ -1,7 +1,6 @@
 import os
 import asyncio
 import logging
-import secrets
 import threading
 import time
 from contextlib import asynccontextmanager, nullcontext
@@ -12,7 +11,7 @@ log = logging.getLogger("nba_monitor")
 import team_names_he
 from i18n import t_title, t_body_game, t_body_period_start
 
-from fastapi import FastAPI, Header, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
@@ -43,7 +42,7 @@ from db import (
     _mint_calendar_token,
 )
 
-from routers import soccer_favorites
+from routers import admin, pause, soccer_alarms, soccer_favorites
 from routers.common import require_token
 
 from monitor import (
@@ -3348,190 +3347,7 @@ def soccer_live(leagues: str | None = None):
     return {"matches": _ss.get_live_matches(league_slugs)}
 
 
-# ── Soccer alarm CRUD ────────────────────────────────────────────────────────
-
-# alarm_type values accepted by the API. Keep in sync with the iOS SoccerAlarmType
-# enum and the soccer_monitor evaluator.
-_SOCCER_ALARM_TYPES = {
-    "match",          # single-match alarm — config carries the condition
-    "late_drama",     # any tracked match, ≥75', score within 1
-    "knockout_et",    # any tracked knockout match entering ET or pens
-    "comeback",       # favorite team trailing, score brought within 1
-    "hat_trick",      # legacy — superseded by player_alert with hat_trick_watch=True
-    "red_card",       # red card in close match in last 20 min
-    "big_chance",     # 3+ big chances in last 10 min, score within 1
-    "penalty",        # penalty awarded in any tracked match
-    "drama_radar",    # Drama Engine threshold
-    "player_alert",   # per-player goal/card/hattrick watch (config carries toggles)
-    # v3.1 modular types — config carries the sub-options:
-    "match_moments",  # config flags kickoff/halftime/extra_time/penalties (multi-fire)
-    "card_penalty",   # config flags red_card/penalty (fire on any such event)
-    "sensation",      # underdog leading — config stores the underdog (resolved at creation)
-    "score_gap",      # threshold=max_diff, config.from_minute=start; fires once when gap<=threshold
-}
-
-
-class SoccerAlarmRequest(BaseModel):
-    user_token: str
-    alarm_type: str
-    match_id: str | None = None       # canonical id ('bsd-372') — required for 'match' type
-    match_name: str | None = None     # human-readable "Home vs Away" for display in Active tab
-    competition_id: str | None = None # slug — used by radar-style alarms to scope
-    player_id: str | None = None      # for hat_trick
-    threshold: float | None = None    # interpretation depends on alarm_type
-    config: dict | None = None        # alarm-type-specific overrides
-    alert_type: str = "alarm"            # 'alarm' | 'silent'
-
-
-@app.post("/soccer-alarm")
-def soccer_alarm_create(req: SoccerAlarmRequest):
-    """Create a soccer alarm. Returns the row id for later deletion."""
-    if db.engine is None:
-        raise HTTPException(status_code=503, detail="Database not configured.")
-    if not req.user_token.strip():
-        raise HTTPException(status_code=400, detail="user_token is required.")
-    if req.alarm_type not in _SOCCER_ALARM_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"alarm_type must be one of: {sorted(_SOCCER_ALARM_TYPES)}",
-        )
-    if req.alarm_type == "match" and not req.match_id:
-        raise HTTPException(status_code=400, detail="match_id is required for alarm_type='match'.")
-    if req.alarm_type in ("hat_trick", "player_alert") and not req.player_id:
-        raise HTTPException(status_code=400, detail=f"player_id is required for alarm_type='{req.alarm_type}'.")
-
-    # ── v3.1 modular validation / enrichment ────────────────────────────────
-    cfg = dict(req.config or {})
-    if req.alarm_type == "late_drama":
-        # Clamp to sane bounds; empty config reproduces the legacy ≥75'/≤1 behavior.
-        cfg["max_diff"] = max(0, min(3, int(cfg.get("max_diff", 1))))
-        cfg["last_minutes"] = max(1, min(45, int(cfg.get("last_minutes", 15))))
-        req.config = cfg
-    elif req.alarm_type == "match_moments":
-        if not any(bool(cfg.get(k)) for k in ("kickoff", "halftime", "extra_time", "penalties")):
-            raise HTTPException(status_code=422, detail="select at least one moment.")
-    elif req.alarm_type == "card_penalty":
-        if not (bool(cfg.get("red_card")) or bool(cfg.get("penalty"))):
-            raise HTTPException(status_code=422, detail="select red card and/or penalty.")
-    elif req.alarm_type == "sensation":
-        if not req.match_id:
-            raise HTTPException(status_code=400, detail="match_id is required for alarm_type='sensation'.")
-        import soccer_source as _ss
-        dog = _ss.resolve_underdog(req.match_id)
-        if dog is None:
-            raise HTTPException(status_code=422, detail="no clear underdog for this match.")
-        cfg.update(dog)  # underdog_is_home / team_id / name / win_prob
-        req.config = cfg
-
-    with Session(db.engine) as session:
-        # Idempotency: if an active alarm already exists for the same (user, type, match, player),
-        # update it in place rather than stacking duplicates.
-        existing = session.query(SoccerAlarmDB).filter(
-            SoccerAlarmDB.user_token == req.user_token,
-            SoccerAlarmDB.alarm_type == req.alarm_type,
-            SoccerAlarmDB.match_id == req.match_id,
-            SoccerAlarmDB.player_id == req.player_id,
-            SoccerAlarmDB.is_active.is_(True),
-        ).first()
-        if existing:
-            existing.competition_id = req.competition_id
-            existing.threshold      = req.threshold
-            existing.config         = req.config or {}
-            existing.alert_type     = req.alert_type
-            if req.match_name:
-                existing.match_name = req.match_name
-            session.commit()
-            session.refresh(existing)
-            alarm_id = existing.id
-            created = False
-        else:
-            alarm = SoccerAlarmDB(
-                user_token=req.user_token,
-                alarm_type=req.alarm_type,
-                match_id=req.match_id,
-                match_name=req.match_name,
-                competition_id=req.competition_id,
-                player_id=req.player_id,
-                threshold=req.threshold,
-                config=req.config or {},
-                alert_type=req.alert_type,
-                is_active=True,
-            )
-            session.add(alarm)
-            session.commit()
-            session.refresh(alarm)
-            alarm_id = alarm.id
-            created = True
-
-    return {
-        "status": "alarm_set" if created else "alarm_updated",
-        "alarm_id": alarm_id,
-        "alarm_type": req.alarm_type,
-        "match_id": req.match_id,
-    }
-
-
-@app.delete("/soccer-alarm/{alarm_id}")
-def soccer_alarm_delete(alarm_id: int, user_token: str = ""):
-    """Deactivate a soccer alarm. Requires the same user_token that created it."""
-    if db.engine is None:
-        raise HTTPException(status_code=503, detail="Database not configured.")
-    if not user_token.strip():
-        raise HTTPException(status_code=400, detail="user_token is required.")
-    with Session(db.engine) as session:
-        alarm = session.query(SoccerAlarmDB).filter(
-            SoccerAlarmDB.id == alarm_id,
-            SoccerAlarmDB.user_token == user_token,
-        ).first()
-        if alarm is None:
-            raise HTTPException(status_code=404, detail="alarm not found.")
-        alarm.is_active = False
-        session.commit()
-    return {"status": "alarm_deactivated", "alarm_id": alarm_id}
-
-
-def _match_name_he(name: str | None) -> str | None:
-    """Best-effort Hebrew for a 'Home vs Away' match label (both sides must
-    resolve, else None so the client keeps the English original)."""
-    if not name:
-        return None
-    for sep in (" vs ", " - "):
-        if sep in name:
-            h, a = name.split(sep, 1)
-            hh = team_names_he.hebrew_name(h.strip())
-            ah = team_names_he.hebrew_name(a.strip())
-            return f"{hh} נגד {ah}" if hh and ah else None
-    return None
-
-
-@app.get("/soccer-alarms")
-def soccer_alarms_list(user_token: str = ""):
-    """List a user's active soccer alarms."""
-    if db.engine is None:
-        raise HTTPException(status_code=503, detail="Database not configured.")
-    if not user_token.strip():
-        raise HTTPException(status_code=400, detail="user_token is required.")
-    with Session(db.engine) as session:
-        rows = session.query(SoccerAlarmDB).filter(
-            SoccerAlarmDB.user_token == user_token,
-            SoccerAlarmDB.is_active.is_(True),
-        ).order_by(SoccerAlarmDB.created_at.desc()).limit(50).all()
-        out = [{
-            "id": r.id,
-            "alarm_type": r.alarm_type,
-            "match_id": r.match_id,
-            "match_name": r.match_name,
-            "match_name_he": _match_name_he(r.match_name),
-            "competition_id": r.competition_id,
-            "player_id": r.player_id,
-            "threshold": r.threshold,
-            "config": r.config or {},
-            "alert_type": r.alert_type,
-            "is_active": r.is_active,
-            "created_at": r.created_at.isoformat() if r.created_at else None,
-            "fired_at": r.fired_at.isoformat() if r.fired_at else None,
-        } for r in rows]
-    return {"alarms": out}
+app.include_router(soccer_alarms.router)
 
 
 app.include_router(soccer_favorites.router)
@@ -4301,100 +4117,10 @@ def cancel_db_alarm(alarm_id: int, user_token: str = ""):
     return {"deleted": True, "alarm_id": alarm_id}
 
 
-# ── Pause / resume favorite players and teams ─────────────────────────────────
-
-class PauseRequest(BaseModel):
-    user_token: str
-    paused: bool
-
-@app.post("/settings/players/{player_id}/pause")
-def pause_player(player_id: str, req: PauseRequest):
-    if db.engine is None:
-        raise HTTPException(status_code=503, detail="Database not configured.")
-    with Session(db.engine) as session:
-        row = session.query(FavoritePlayerDB).filter_by(
-            user_token=req.user_token, target_id=player_id
-        ).first()
-        if row is None:
-            raise HTTPException(status_code=404, detail="Favorite player not found.")
-        row.paused = req.paused
-        session.commit()
-    return {"paused": req.paused, "player_id": player_id}
-
-@app.post("/settings/teams/{team_id}/pause")
-def pause_team(team_id: str, req: PauseRequest):
-    if db.engine is None:
-        raise HTTPException(status_code=503, detail="Database not configured.")
-    with Session(db.engine) as session:
-        row = session.query(FavoriteTeamDB).filter_by(
-            user_token=req.user_token, team_id=team_id
-        ).first()
-        if row is None:
-            raise HTTPException(status_code=404, detail="Favorite team not found.")
-        row.paused = req.paused
-        session.commit()
-    return {"paused": req.paused, "team_id": team_id}
-
-@app.post("/settings/favorites/pause-all")
-def pause_all_favorites(req: PauseRequest):
-    """Pause or resume ALL favorite teams and players for a user at once."""
-    if db.engine is None:
-        raise HTTPException(status_code=503, detail="Database not configured.")
-    with Session(db.engine) as session:
-        teams = session.query(FavoriteTeamDB).filter_by(user_token=req.user_token).all()
-        for t in teams:
-            t.paused = req.paused
-        players = session.query(FavoritePlayerDB).filter_by(user_token=req.user_token).all()
-        for p in players:
-            p.paused = req.paused
-        session.commit()
-    return {"paused": req.paused, "teams": len(teams), "players": len(players)}
+app.include_router(pause.router)
 
 
-# ── Admin: Broadcast push to all users ────────────────────────────────────────
-
-ADMIN_KEY = os.environ.get("ADMIN_KEY", "")
-
-class BroadcastRequest(BaseModel):
-    title: str
-    body:  str
-    alert_type: str = "info"   # "alarm" plays sound, "info" is silent
-
-@app.post("/admin/broadcast")
-def admin_broadcast(req: BroadcastRequest, x_admin_key: str = Header(default="")):
-    # Fail closed: an unset ADMIN_KEY must not let an empty header through.
-    if not ADMIN_KEY or not secrets.compare_digest(x_admin_key, ADMIN_KEY):
-        raise HTTPException(status_code=403, detail="Forbidden")
-    if db.engine is None:
-        raise HTTPException(status_code=503, detail="Database not configured.")
-
-    with Session(db.engine) as session:
-        tokens: set[str] = set()
-        tokens.update(r[0] for r in session.query(Alarm.user_token).distinct())
-        tokens.update(r[0] for r in session.query(FavoritePlayerDB.user_token).distinct())
-        tokens.update(r[0] for r in session.query(FavoriteTeamDB.user_token).distinct())
-        tokens.update(r[0] for r in session.query(UserPreferenceDB.user_token).distinct())
-        tokens.discard("")
-        tokens.discard(None)
-
-    sent = 0
-    failed = 0
-    for token in tokens:
-        try:
-            _send_push_notification(
-                push_token=token,
-                title=req.title,
-                body=req.body,
-                alert_type=req.alert_type,
-                sound_channel="classic_alarm" if req.alert_type == "alarm" else "silent",
-            )
-            sent += 1
-        except Exception as exc:
-            log.warning("Broadcast: failed for %s: %s", token[-8:], exc)
-            failed += 1
-
-    log.info("Broadcast complete: sent=%d failed=%d", sent, failed)
-    return {"sent": sent, "failed": failed, "total_tokens": len(tokens)}
+app.include_router(admin.router)
 
 
 # ── Entry Point ────────────────────────────────────────────────────────────────
