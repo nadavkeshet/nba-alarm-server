@@ -2145,7 +2145,7 @@ export default function FavoritesScreen() {
               </TouchableOpacity>
             </View>
             <Text style={[styles.sectionDesc, { paddingHorizontal: 16, paddingTop: 8 }]}>
-              Pick a league — you'll receive alerts when any match in it crosses the drama threshold.
+              Pick a league — you&apos;ll receive alerts when any match in it crosses the drama threshold.
             </Text>
             <FlatList
               data={LeagueCatalog.footballLeagues().filter(
@@ -2676,7 +2676,7 @@ function SoccerCriteriaEditor({
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
               {[15, 30, 45].map(m => (
                 <TouchableOpacity key={m} style={pill(ld.last_minutes === m)} onPress={() => setLd({ ...ld, last_minutes: m })}>
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: ld.last_minutes === m ? '#fff' : colors.textMuted }}>Last {m}'</Text>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: ld.last_minutes === m ? '#fff' : colors.textMuted }}>Last {m}&apos;</Text>
                 </TouchableOpacity>
               ))}
             </View>

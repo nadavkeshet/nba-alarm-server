@@ -1303,7 +1303,7 @@ function SearchFollowsModal({
               </View>
             ) : !hasResults ? (
               <View style={searchStyles.placeholder}>
-                <Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>No results for "{query}"</Text>
+                <Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>No results for &quot;{query}&quot;</Text>
               </View>
             ) : (
               <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>

@@ -92,7 +92,7 @@ export function TeamOnboarding({ visible, onDone }: Props) {
         <View style={styles.titleBlock}>
           <Text style={styles.emoji}>🏆</Text>
           <Text style={styles.title}>Pick your teams</Text>
-          <Text style={styles.subtitle}>Follow national teams — we'll show their matches in your feed.</Text>
+          <Text style={styles.subtitle}>Follow national teams — we&apos;ll show their matches in your feed.</Text>
         </View>
 
         {/* Search */}

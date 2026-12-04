@@ -185,7 +185,7 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
 
         {/* Done button */}
         <TouchableOpacity style={styles.doneBtn} onPress={onDone}>
-          <Text style={styles.doneBtnText}>I'm All Set — Get Started</Text>
+          <Text style={styles.doneBtnText}>I&apos;m All Set — Get Started</Text>
           <Ionicons name="arrow-forward-circle" size={20} color="#fff" />
         </TouchableOpacity>
 
