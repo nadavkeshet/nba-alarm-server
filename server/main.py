@@ -980,6 +980,8 @@ def _get_all_users_for_radar() -> list[dict]:
             leagues = leagues_by_token.get(token, [])
             pref    = prefs_by_token.get(token)
 
+            # Paused favorites (the ON/OFF switch in the app) are left out, as
+            # paused leagues are below: the radar treats them as non-favorites.
             fav_players = {
                 p.target_id: {
                     "name":        p.target_name or "",
@@ -991,7 +993,7 @@ def _get_all_users_for_radar() -> list[dict]:
                     "alert_type":     p.alert_type or "silent",
                     "broadcast_only": getattr(p, 'broadcast_only', False),
                 }
-                for p in players
+                for p in players if not getattr(p, 'paused', False)
             }
             fav_teams = [
                 _with_team_name_he({
@@ -1004,7 +1006,7 @@ def _get_all_users_for_radar() -> list[dict]:
                     "broadcast_only":  getattr(t, 'broadcast_only', False),
                     "notify_at_start": getattr(t, 'notify_at_start', False),
                 })
-                for t in teams
+                for t in teams if not getattr(t, 'paused', False)
             ]
             fav_leagues = [
                 {
