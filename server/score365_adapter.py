@@ -370,7 +370,7 @@ def _translate_status(game: dict) -> dict:
         }
     if status_text == "Halftime":
         return {"type": {"state": "in", "detail": "Halftime"}, "period": 2, "displayClock": ""}
-    if "OT" in status_text or "Overtime" in status_text.lower():
+    if "OT" in status_text or "overtime" in status_text.lower():
         return {"type": {"state": "in", "detail": "Overtime"}, "period": 5, "displayClock": display_clock}
     # Break / unknown live state
     return {"type": {"state": "in", "detail": status_text}, "period": 0, "displayClock": display_clock}
