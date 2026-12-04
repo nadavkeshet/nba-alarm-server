@@ -223,15 +223,6 @@ def _bball_competitor_ids(game: dict) -> set[str]:
     return ids
 
 
-def _bball_team_matches(team_id, league, cache: dict) -> list[dict]:
-    """Games in `league`'s window whose competitors include `team_id`."""
-    if team_id is None or not league:
-        return []
-    games = _bball_league_window(league, cache)
-    tid = str(team_id)
-    return [g for g in games if tid in _bball_competitor_ids(g)]
-
-
 def _team_matches(ids, leagues, sport: str, cache: dict) -> list[dict]:
     """Matches for a team identified by its FULL provider id-set, found by
     scanning its leagues' windows (already _sport-tagged + 365-cascaded) and

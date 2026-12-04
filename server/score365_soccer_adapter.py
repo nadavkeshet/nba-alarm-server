@@ -19,7 +19,6 @@ from score365.scraper import (
     FOOTBALL_SPORT_ID,
     get_games_by_date,
     get_game_detail,
-    get_all_competitions,
 )
 import team_names_he
 
@@ -239,28 +238,12 @@ def soccer_competition_games(competition_id: int) -> list[dict]:
     return games
 
 
-def soccer_competitions() -> list[dict]:
-    """Get the full list of football competitions on 365scores.
-
-    Useful for debugging or backfilling new competitions. Production code
-    should use `COMPETITION_IDS` / `FOOTBALL_LEAGUES` instead.
-    """
-    with Client365() as c:
-        return get_all_competitions(c, sport_id=FOOTBALL_SPORT_ID)
-
-
 def league_slug_for_competition_id(competition_id: int) -> str | None:
     """Reverse lookup: 365scores competition id → internal slug."""
     for slug, cid in COMPETITION_IDS.items():
         if cid == competition_id:
             return slug
     return None
-
-
-def is_in_scope(competition_id: int) -> bool:
-    """True if this 365scores competition is one of the 10 tracked football
-    competitions for v3 launch."""
-    return competition_id in COMPETITION_IDS.values()
 
 
 def soccer_league_standings(competition_id: int) -> list[dict]:

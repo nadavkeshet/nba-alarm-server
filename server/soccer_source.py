@@ -346,15 +346,6 @@ def _bsd_team_image_url(team_id: int) -> str:
 _WATCH_THRESHOLD = 6.0  # parity with the iOS badge (CompactMatchRow shows >= 6)
 
 
-def _to_float(v) -> float | None:
-    try:
-        if isinstance(v, dict):          # REST stats wrap xg as {"actual": ...}
-            v = v.get("actual")
-        return float(v) if v is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
 def _soccer_watch_score(
     source: str,
     eid: int | None,

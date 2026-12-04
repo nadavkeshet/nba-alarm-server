@@ -447,12 +447,6 @@ def t_soccer_body_comeback(home: str, away: str, competition: str, lang: str) ->
     return f"{m}\ncomeback in progress"
 
 
-def t_soccer_body_hat_trick(player_name: str, competition: str, lang: str) -> str:
-    if lang == "he":
-        return f"{player_name} עם 2 שערים\nשלושער בדרך"
-    return f"{player_name} on 2 goals\nhat-trick in reach"
-
-
 def t_soccer_body_big_chance(home: str, away: str, competition: str, lang: str) -> str:
     m = soccer_match_label(home, away, lang)
     if lang == "he":

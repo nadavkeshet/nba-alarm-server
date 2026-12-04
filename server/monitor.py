@@ -314,29 +314,6 @@ def _player_condition_group(condition: str) -> str:
     return condition
 
 
-def _register_manual_alarm(
-    game_id: str, game_name: str, max_diff: int, start_quarter: int,
-    alert_type: str = "alarm",
-) -> threading.Event:
-    stop = threading.Event()
-    with _manual_lock:
-        # Cancel existing alarm for this game so the old thread exits cleanly
-        existing = _alarm_stop_events.get(game_id)
-        if existing:
-            existing.set()
-        _active_manual_alarms[game_id] = {
-            "game_id":       game_id,
-            "game_name":     game_name,
-            "max_diff":      max_diff,
-            "start_quarter": start_quarter,
-            "alert_type":    alert_type,
-            "status":        "scheduled",
-            "started_at":    datetime.now(timezone.utc).isoformat(),
-        }
-        _alarm_stop_events[game_id] = stop
-    return stop
-
-
 def _register_player_alarm(
     game_id: str, game_name: str, player_id: str, player_name: str,
     condition: str, pts_threshold: int,
@@ -365,23 +342,11 @@ def _register_player_alarm(
     return stop
 
 
-def _update_alarm_status(game_id: str, status: str) -> None:
-    with _manual_lock:
-        if game_id in _active_manual_alarms:
-            _active_manual_alarms[game_id]["status"] = status
-
-
 def _update_player_alarm_status(player_id: str, condition: str, status: str) -> None:
     key = (player_id, _player_condition_group(condition))
     with _manual_lock:
         if key in _active_player_alarms:
             _active_player_alarms[key]["status"] = status
-
-
-def _unregister_manual_alarm(game_id: str) -> None:
-    with _manual_lock:
-        _active_manual_alarms.pop(game_id, None)
-        _alarm_stop_events.pop(game_id, None)
 
 
 def _unregister_player_alarm(player_id: str, condition: str) -> None:
@@ -474,13 +439,6 @@ def _fetch_nba_game(game_id: str) -> dict | None:
             if str(event.get("id")) == native_id:
                 return event
     return None
-
-
-def _period_label(quarter: int) -> str:
-    """Return 'Q1'–'Q4' for regulation, 'OT1'/'OT2'... for overtime periods."""
-    if quarter <= 4:
-        return f"Q{quarter}"
-    return f"OT{quarter - 4}"
 
 
 def _clock_minutes_remaining(event: dict) -> float:
@@ -866,86 +824,6 @@ def _wait_for_tipoff(
         log.info("Game is already live (Q%d). Starting active monitoring.", quarter)
 
     return True
-
-
-# ---------------------------------------------------------------------------
-# Game monitoring job  (Manual – Priority 1)
-# ---------------------------------------------------------------------------
-
-def start_monitoring_job(
-    game_id: str,
-    game_name: str,
-    max_diff: int,
-    start_quarter: int,
-    push_token: str,
-    sound_channel: str = "classic_alarm",
-    alert_type: str = "alarm",
-) -> None:
-    log.info(
-        "START game monitoring | game=%s | max_diff=%d | start_quarter=%d",
-        game_name, max_diff, start_quarter,
-    )
-
-    # Register FIRST so the Active tab shows the alarm immediately (status="scheduled")
-    stop_event = _register_manual_alarm(game_id, game_name, max_diff, start_quarter, alert_type)
-
-    try:
-        if not _wait_for_tipoff(game_id, stop_event):
-            log.info("Game already Final or alarm cancelled – stopping.")
-            _deactivate_db_alarm_for(game_id)
-            return
-
-        # Game is now live (or imminent) – flip status so UI shows "WATCHING"
-        _update_alarm_status(game_id, "live")
-        log.info("GAME WATCH  start | %s | diff≤%d from Q%d", game_name, max_diff, start_quarter)
-
-        while True:
-            event = _fetch_nba_game(game_id)
-            if event is None:
-                log.warning("API fetch failed for %s – retrying in %ds.", game_name, POLL_INTERVAL)
-                stop_event.wait(timeout=POLL_INTERVAL)
-                if stop_event.is_set():
-                    log.info("GAME WATCH  cancel | %s", game_name)
-                    return
-                continue
-
-            # Hard guard: ensure the event is strictly for this alarm's game.
-            # _fetch_nba_game already filters by game_id, but this makes it
-            # impossible for a mis-matched event to ever trigger a wrong alarm.
-            if str(event.get("id")) != str(game_id):
-                log.error("GAME WATCH  mismatch | expected %s got %s – skipping tick.", game_id, event.get("id"))
-                stop_event.wait(timeout=POLL_INTERVAL)
-                continue
-
-            quarter, diff, _ = _parse_nba_state(event)
-
-            if quarter == 9:
-                log.info("GAME WATCH  final  | %s | alarm not triggered", game_name)
-                _deactivate_db_alarm_for(game_id)
-                return
-
-            last5_active = (start_quarter == 5 and (quarter > 4 or (quarter == 4 and _clock_minutes_remaining(event) <= 5.0)))
-            quarter_ok   = last5_active if start_quarter == 5 else quarter >= start_quarter
-            if quarter_ok and diff <= max_diff:
-                log.info("GAME ALARM  fire   | %s | Q%d diff=%d", game_name, quarter, diff)
-                _lang = _get_user_language(push_token)
-                _send_push_notification(
-                    push_token=push_token,
-                    title=t_title("smart_alarm", _lang),
-                    body=t_body_game(game_name, quarter, diff, _lang),
-                    sound_channel=sound_channel,
-                    alert_type=alert_type,
-                )
-                _deactivate_db_alarm_for(game_id)
-                return
-
-            stop_event.wait(timeout=POLL_INTERVAL)
-            if stop_event.is_set():
-                log.info("GAME WATCH  cancel | %s", game_name)
-                return
-
-    finally:
-        _unregister_manual_alarm(game_id)
 
 
 # ---------------------------------------------------------------------------

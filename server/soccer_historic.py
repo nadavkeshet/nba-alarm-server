@@ -112,12 +112,6 @@ def _is_penalty_goal(inc: dict) -> bool:
     return False
 
 
-def _is_header_goal(inc: dict) -> bool:
-    if not _is_goal(inc):
-        return False
-    return str(inc.get("goal_type", "")).lower() == "header"
-
-
 def _is_card(inc: dict) -> bool:
     return _itype(inc) == "card"
 

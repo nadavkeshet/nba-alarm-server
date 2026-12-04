@@ -39,8 +39,3 @@ def estimate_xg(shot: dict) -> float | None:
         logger.info("xg_fallback.estimate_xg called but no model loaded (P1 stub)")
         _warned = True
     return None
-
-
-def is_available() -> bool:
-    """True if a local xG model is loaded. P1 stub always returns False."""
-    return False

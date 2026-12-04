@@ -284,11 +284,3 @@ def league_standings(league_id: int) -> dict | None:
     # BSD moved standings off the per-league path; it's now a top-level
     # endpoint that takes `league` as a query param.
     return _cached_get("league_standings", "/standings/", {"league": league_id}, league_id)
-
-
-def slug_to_league_id(slug: str) -> int | None:
-    return BSD_BASKETBALL_LEAGUE_IDS.get(slug)
-
-
-def is_supported(slug: str) -> bool:
-    return slug in BSD_BASKETBALL_LEAGUE_IDS

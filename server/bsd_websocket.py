@@ -518,15 +518,6 @@ def client() -> BSDLiveClient:
         return _singleton
 
 
-def shutdown() -> None:
-    """Stop the singleton (used by tests and clean uvicorn shutdowns)."""
-    global _singleton
-    with _singleton_lock:
-        if _singleton is not None:
-            _singleton.stop()
-            _singleton = None
-
-
 def get_live_event_state(event_id: int) -> dict | None:
     """Return the most recent WS-pushed event snapshot for `event_id`,
     or None if we haven't received one yet (or the singleton isn't running).
@@ -566,13 +557,3 @@ def recent_situations(event_id: int, window_s: float = 150.0) -> list[tuple[str,
         if _singleton is None:
             return []
     return _singleton.recent_situations(event_id, window_s)
-
-
-def is_subscription_active() -> bool:
-    """True iff the WS handshake succeeded and the singleton is operational.
-    Useful for `/health`-style endpoints."""
-    global _singleton
-    with _singleton_lock:
-        if _singleton is None:
-            return False
-        return _singleton._fatal_auth_error is None and _singleton._connected.is_set()

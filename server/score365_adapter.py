@@ -331,19 +331,6 @@ LEGACY_TO_365_TEAM_ID: dict[str, str] = {
     **{aid: str(_365_TEAM_IDS[abbr]) for aid, abbr in _APIBB_TEAM_IDS.items()},
 }
 
-# ── Date helpers ─────────────────────────────────────────────────────────────
-
-
-def _to_mdy(date_str: str) -> str:
-    """Convert YYYYMMDD or YYYY-MM-DD to MM/DD/YYYY for 365scores API."""
-    date_str = date_str.strip()
-    if len(date_str) == 8 and "-" not in date_str:
-        return f"{date_str[4:6]}/{date_str[6:8]}/{date_str[:4]}"
-    if len(date_str) == 10 and date_str[4] == "-":
-        parts = date_str.split("-")
-        return f"{parts[1]}/{parts[2]}/{parts[0]}"
-    return date_str  # already in MM/DD/YYYY
-
 
 # ── Status translation ────────────────────────────────────────────────────────
 
@@ -434,11 +421,6 @@ def _make_team_obj(comp: dict) -> dict:
 def _normalize_yyyymmdd(date_str: str) -> str:
     """Accept YYYYMMDD or YYYY-MM-DD, return YYYYMMDD."""
     return date_str.strip().replace("-", "")
-
-
-def _eastern_today_yyyymmdd() -> str:
-    """Current US Eastern date as YYYYMMDD."""
-    return (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y%m%d")
 
 
 # Combined-window cache: 365scores' /games/allscores/ silently drops NBA, and

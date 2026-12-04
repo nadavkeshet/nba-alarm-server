@@ -157,10 +157,6 @@ def start_soccer_radar() -> None:
     logger.info("soccer radar thread started (poll=%.1fs, ws-wake enabled)", POLL_INTERVAL)
 
 
-def stop_soccer_radar() -> None:
-    _stop.set()
-
-
 def is_radar_running() -> bool:
     return _thread is not None and _thread.is_alive()
 
@@ -577,11 +573,6 @@ def _load_historic_state() -> tuple[dict, dict]:
                 logger.warning("historic follow load failed: %s", exc)
     _hist_cfg_cache, _hist_follows_cache, _hist_cache_ts = cfgs, follows, now
     return cfgs, follows
-
-
-def _reset_historic_for_tests() -> None:
-    global _hist_cache_ts
-    _hist_cache_ts = 0.0
 
 
 def _historic_users_for_match(comp_slug: str, home_id: str, away_id: str,
@@ -1575,21 +1566,6 @@ def _recent_xg15(match: dict) -> tuple[float, float]:
     if cum_start is None or cum_now is None:
         return 0.0, 0.0
     return max(0.0, cum_now[0] - cum_start[0]), max(0.0, cum_now[1] - cum_start[1])
-
-
-def _recent_incident(match: dict, *, types: tuple[str, ...], window_min: int) -> bool:
-    """True if an incident with one of `types` occurred within the last `window_min` minutes."""
-    incidents = match.get("incidents") or []
-    minute_now = match.get("minute") or 0
-    cutoff = minute_now - window_min
-    for inc in incidents:
-        # Canonical shape: type=penalty, minute=N (older shapes used
-        # incidentType=penalty, time=N — tolerate both).
-        inc_type = (inc.get("type") or inc.get("incidentType") or "").lower()
-        inc_min = inc.get("minute") or inc.get("time") or 0
-        if any(t in inc_type for t in types) and inc_min >= cutoff:
-            return True
-    return False
 
 
 def _recent_penalty_minute(match: dict) -> int | None:

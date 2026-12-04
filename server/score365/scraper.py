@@ -31,15 +31,6 @@ def get_game_detail(client: Client365, game_id: int) -> dict:
     return data.get("game", data)
 
 
-def get_all_competitions(
-    client: Client365,
-    sport_id: int = BASKETBALL_SPORT_ID,
-) -> list[dict]:
-    """Get ALL competitions for a sport (basketball has ~215, football ~800)."""
-    data = client.get("/competitions/", params={"sports": str(sport_id)})
-    return data.get("competitions", [])
-
-
 def extract_box_score(game: dict) -> dict:
     """Extract structured box score from a game detail response."""
     name_map = {}
@@ -90,25 +81,6 @@ def extract_box_score(game: dict) -> dict:
         "quarters": quarters,
         "venue": game.get("venue", {}).get("name", ""),
     }
-
-
-def extract_teams(game: dict) -> list[dict]:
-    """Extract team info (id, name, record) from a game detail."""
-    teams = []
-    for side in ("homeCompetitor", "awayCompetitor"):
-        comp = game.get(side, {})
-        if not comp.get("id"):
-            continue
-        record = comp.get("record", {})
-        teams.append({
-            "id": comp["id"],
-            "name": comp.get("name", "?"),
-            "short_name": comp.get("shortName"),
-            "competition_id": game.get("competitionId"),
-            "wins": record.get("wins"),
-            "losses": record.get("loses"),
-        })
-    return teams
 
 
 def extract_players(game: dict) -> list[dict]:
