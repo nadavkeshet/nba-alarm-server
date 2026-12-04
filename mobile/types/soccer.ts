@@ -261,7 +261,7 @@ export interface SoccerAlarm {
   player_id: string | null;
   threshold: number | null;
   alert_type: 'alarm' | 'silent';
-  config?: Record<string, boolean | string>;
+  config?: Record<string, boolean | string | number>;
   created_at: string;
   fired_at: string | null;
   is_active: boolean;

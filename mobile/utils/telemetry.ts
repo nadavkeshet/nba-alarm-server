@@ -84,11 +84,14 @@ function _sha256(data: Uint8Array): ArrayBuffer {
   return out;
 }
 
-const _subtleCrypto = {
-  digest(_alg: string, data: Uint8Array): Promise<ArrayBuffer> {
+// The SDK calls `subtleCrypto.digest(alg, data)`, but its typings declare the
+// option as `Function` ("a class providing a .digest method"), so the shim is
+// a class with a static digest.
+class _subtleCrypto {
+  static digest(_alg: string, data: Uint8Array): Promise<ArrayBuffer> {
     return Promise.resolve(_sha256(data));
-  },
-};
+  }
+}
 
 // ── Device / app info ───────────────────────────────────────────────────────
 // The JS SDK (unlike TelemetryDeck's native SDKs) doesn't auto-populate

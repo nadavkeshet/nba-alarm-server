@@ -375,7 +375,7 @@ export interface SearchTeam {
   name: string;
   sport: 'football' | 'basketball';
   league?: string;
-  logo?: string;
+  logo?: string | null;
 }
 
 export interface SearchLeague {

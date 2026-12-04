@@ -117,7 +117,7 @@ function SoccerTeamLogo({
   teamIds?: string[];
   name: string;
   crestMap: Map<string, string>;
-  logo?: string;
+  logo?: string | null;
   size?: number;
 }) {
   const crest = logo ?? crestMap.get(teamId) ?? teamIds?.map(id => crestMap.get(id)).find(Boolean);

@@ -25,6 +25,7 @@ import type {
   DramaTimelinePoint,
   MatchLineups,
   LineupTeam,
+  LineupPlayer,
   Incident,
   TeamStats,
 } from '../types/soccer';
