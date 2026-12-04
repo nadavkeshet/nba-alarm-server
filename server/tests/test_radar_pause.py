@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+import db as db_module
 import main
 import monitor
 
@@ -47,8 +48,8 @@ BOX_SCORE = {
 @pytest.fixture
 def db(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
-    main._Base.metadata.create_all(engine)
-    monkeypatch.setattr(main, "engine", engine)
+    db_module._Base.metadata.create_all(engine)
+    monkeypatch.setattr(db_module, "engine", engine)
 
     def add_team(paused: bool, team_id: str = TEAM_ID) -> None:
         with Session(engine) as session:

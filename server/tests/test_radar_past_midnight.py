@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+import db
 import main
 import monitor
 
@@ -123,14 +124,14 @@ def test_prune_keeps_the_current_alert_day(monkeypatch):
 
 def test_restart_after_eastern_midnight_does_not_resend(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
-    main._Base.metadata.create_all(engine)
+    db._Base.metadata.create_all(engine)
     with Session(engine) as session:
         session.add(main.FiredAlertDB(key="20261204_userA_401_fav_q4",
                                       fired_at=datetime(2026, 12, 5, 4, 50, tzinfo=UTC)))
         session.add(main.FiredAlertDB(key="20261203_userA_399_fav_q4",
                                       fired_at=datetime(2026, 12, 4, 4, 50, tzinfo=UTC)))
         session.commit()
-    monkeypatch.setattr(main, "engine", engine)
+    monkeypatch.setattr(db, "engine", engine)
     monkeypatch.setattr(monitor, "_FIRED_ALERTS", set())
     monkeypatch.setattr(monitor, "_DB_CHECK_FIRED_FN", None)
     monkeypatch.setattr(monitor, "_DB_PERSIST_FIRED_FN", None)

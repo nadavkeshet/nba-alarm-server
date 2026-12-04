@@ -6,7 +6,6 @@ import threading
 import time
 from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timedelta, UTC
-from pathlib import Path
 
 log = logging.getLogger("nba_monitor")
 
@@ -18,8 +17,31 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
 
-from sqlalchemy import create_engine, Column, Integer, String, Boolean, DateTime, text, or_
-from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy import text, or_
+from sqlalchemy.orm import Session
+
+# Engine, ORM models and schema setup. Read db.engine at call time: tests
+# point it at a throwaway database.
+import db
+from db import (
+    Alarm,
+    CalendarSubscriptionDB,
+    FavoriteLeagueDB,
+    FavoritePlayerDB,
+    FavoriteTeamDB,
+    FiredAlertDB,
+    NotificationHistoryDB,
+    SoccerAlarmDB,
+    SoccerFavoriteCompetitionDB,
+    SoccerFavoritePlayerDB,
+    SoccerFavoriteTeamDB,
+    SoccerHistoricPrefDB,
+    UserPreferenceDB,
+    WatchScoreCacheDB,
+    _init_db,
+    _migrate_team_ids_to_365,
+    _mint_calendar_token,
+)
 
 from monitor import (
     # Active monitors (in-memory; always empty — threads removed)
@@ -68,308 +90,6 @@ from monitor import (
 )
 
 
-# ── Database Setup ─────────────────────────────────────────────────────────────
-
-_raw_db_url = os.environ.get("DATABASE_URL", "")
-# Pin the driver explicitly: SQLAlchemy 2.1 changed the default for bare
-# postgresql:// from psycopg2 to psycopg (v3), which isn't installed.
-# Railway may also hand out the legacy postgres:// scheme.
-DATABASE_URL = ""
-for _scheme in ("postgres://", "postgresql://"):
-    if _raw_db_url.startswith(_scheme):
-        DATABASE_URL = "postgresql+psycopg2://" + _raw_db_url[len(_scheme):]
-        break
-else:
-    DATABASE_URL = _raw_db_url
-
-engine = create_engine(
-    DATABASE_URL,
-    pool_pre_ping=True,
-    pool_size=10,       # base connections kept open
-    max_overflow=20,    # extra connections allowed under burst load (total: 30)
-) if DATABASE_URL else None
-
-
-class _Base(DeclarativeBase):
-    pass
-
-
-class Alarm(_Base):
-    """One-shot alarms (game / per-game player). Deactivated after firing."""
-    __tablename__ = "alarms"
-
-    id             = Column(Integer, primary_key=True, index=True)
-    user_token     = Column(String,  nullable=False)
-    target_id      = Column(String,  nullable=False)
-    target_name    = Column(String,  nullable=True)
-    condition_type = Column(String,  nullable=False)   # "points" | "score_diff" | "triple_double"
-    threshold      = Column(Integer, nullable=False)
-    start_quarter  = Column(Integer, nullable=True)
-    # game_id / game_name: for player alarms these differ from target_id/target_name.
-    # Stored so monitoring threads can be restarted after a server restart.
-    game_id        = Column(String,  nullable=True)
-    game_name      = Column(String,  nullable=True)
-    home_team_id   = Column(String,  nullable=True)
-    away_team_id   = Column(String,  nullable=True)
-    league         = Column(String,  nullable=True, default="nba")  # nba|euroleague|eurocup|bcl|winner_league
-    alert_type       = Column(String,  nullable=True, default="alarm")
-    notify_at_start  = Column(Boolean, default=False, nullable=False)
-    game_date        = Column(String,  nullable=True)   # "YYYYMMDD" — None means today
-    is_active        = Column(Boolean, default=True, nullable=False)
-    created_at     = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class FavoritePlayerDB(_Base):
-    """Persistent favorite player — stays active across restarts."""
-    __tablename__ = "favorites"
-
-    id            = Column(Integer, primary_key=True, index=True)
-    user_token    = Column(String,  nullable=False, index=True)
-    target_id     = Column(String,  nullable=False)   # player id
-    target_name   = Column(String,  nullable=True)
-    team_name     = Column(String,  nullable=True)
-    team_id       = Column(String,  nullable=True)
-    league        = Column(String,  nullable=True, default='nba')   # nba|euroleague|eurocup|bcl|winner_league
-    total_pts     = Column(Integer, nullable=True)    # None = condition disabled
-    early_pts     = Column(Integer, nullable=True)
-    early_pts_q   = Column(Integer, nullable=True)
-    td_watch        = Column(Boolean, default=False, nullable=False)
-    alert_type      = Column(String,  nullable=True, default='silent')
-    broadcast_only  = Column(Boolean, default=False, nullable=False)
-    skip_euroleague_evening = Column(Boolean, default=False, nullable=False)
-    paused          = Column(Boolean, default=False, nullable=False)
-    alt_team_ids    = Column(String,  nullable=True)   # comma-sep alternate provider ids
-    created_at      = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class FavoriteTeamDB(_Base):
-    """Persistent favorite team — stays active across restarts."""
-    __tablename__ = "favorite_teams"
-
-    id            = Column(Integer, primary_key=True, index=True)
-    user_token    = Column(String,  nullable=False, index=True)
-    team_id       = Column(String,  nullable=False)
-    team_name     = Column(String,  nullable=True)
-    league        = Column(String,  nullable=True, default='nba')   # nba|euroleague|eurocup|bcl|winner_league
-    score_gap        = Column(Integer, nullable=True)    # max_diff
-    start_quarter    = Column(Integer, nullable=True)
-    alert_type       = Column(String,  nullable=True, default='silent')
-    broadcast_only   = Column(Boolean, default=False, nullable=False)
-    skip_euroleague_evening = Column(Boolean, default=False, nullable=False)
-    notify_at_start  = Column(Boolean, default=False, nullable=False)
-    paused           = Column(Boolean, default=False, nullable=False)
-    alt_team_ids     = Column(String,  nullable=True)   # comma-sep other provider ids
-    created_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class FavoriteLeagueDB(_Base):
-    """Followed basketball league — applies the SAME alert criteria as a favorite
-    team to EVERY game in the league. Survives restarts. The radar evaluates each
-    game in a followed league against these criteria when no favorite-team config
-    overrides it."""
-    __tablename__ = "favorite_leagues"
-
-    id            = Column(Integer, primary_key=True, index=True)
-    user_token    = Column(String,  nullable=False, index=True)
-    league        = Column(String,  nullable=False)   # nba|euroleague|... slug
-    score_gap        = Column(Integer, nullable=True)   # max_diff
-    start_quarter    = Column(Integer, nullable=True)
-    alert_type       = Column(String,  nullable=True, default='silent')
-    notify_at_start  = Column(Boolean, default=False, nullable=False)
-    paused           = Column(Boolean, default=False, nullable=False)
-    created_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class FiredAlertDB(_Base):
-    """
-    Persisted record of every radar/favorite alert fired today.
-    Hydrated into _FIRED_ALERTS on startup so server restarts during a game
-    don't cause duplicate wake-ups.  Rows older than today are deleted at startup.
-    """
-    __tablename__ = "fired_alerts"
-
-    key      = Column(String,                primary_key=True)
-    fired_at = Column(DateTime(timezone=True), nullable=False)
-
-
-class NotificationHistoryDB(_Base):
-    """Every notification sent to a user, for Trophy Room display."""
-    __tablename__ = "notification_history"
-
-    id        = Column(Integer, primary_key=True, autoincrement=True)
-    user_token = Column(String, nullable=False, index=True)
-    title     = Column(String, nullable=False)
-    body      = Column(String, nullable=False)
-    sent_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class UserPreferenceDB(_Base):
-    """Global radar + historical mode settings, keyed by push token."""
-    __tablename__ = "user_preferences"
-
-    user_token              = Column(String,  primary_key=True)
-    radar_enabled           = Column(Boolean, default=False,   nullable=False)
-    radar_gap               = Column(Integer, default=5,       nullable=False)
-    radar_start_q           = Column(Integer, default=4,       nullable=False)
-    # Comma-separated list of league keys the radar should scan for this user.
-    # Empty/null means "nba" (backwards compat).
-    radar_leagues           = Column(String,  default="nba",   nullable=False)
-    historical_mode_enabled = Column(Boolean, default=False,   nullable=False)
-    alert_type              = Column(String,  default="silent", nullable=False)  # radar
-    hist_alert_type         = Column(String,  default="silent", nullable=False)  # historical
-    hist_scoring_40_half    = Column(Boolean, default=False,   nullable=False)
-    hist_threes_11          = Column(Boolean, default=False,   nullable=False)
-    hist_quad_double        = Column(Boolean, default=False,   nullable=False)
-    sound_channel           = Column(String,  default="classic_alarm", nullable=False)
-    language                = Column(String,  default="en", nullable=False)
-    created_at              = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-# ── v3 Soccer ORM ──────────────────────────────────────────────────────────────
-
-from sqlalchemy import Float, JSON as _SA_JSON  # noqa: E402
-from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB  # noqa: E402
-_JSONB = _PG_JSONB if engine is not None and "postgres" in str(engine.url).lower() else _SA_JSON
-
-
-class SoccerAlarmDB(_Base):
-    """Soccer alarm. Most types are event-driven; drama_radar is Drama-Engine-driven (P3)."""
-    __tablename__ = "soccer_alarms"
-
-    id              = Column(Integer, primary_key=True, index=True)
-    user_token      = Column(String,  nullable=False, index=True)
-    alarm_type      = Column(String,  nullable=False)   # match | late_drama | knockout_et | comeback | hat_trick | red_card | big_chance | penalty | drama_radar
-    match_id        = Column(String,  nullable=True)    # canonical id ('bsd-372'); nullable for radar-type
-    match_name      = Column(String,  nullable=True)    # human-readable "Home vs Away"
-    competition_id  = Column(String,  nullable=True)    # slug
-    player_id       = Column(String,  nullable=True)
-    threshold       = Column(Float,   nullable=True)    # SQL column type is REAL (see migrations/001_soccer_schema.sql)
-    config          = Column(_JSONB,  nullable=False, default=dict)
-    alert_type      = Column(String,  nullable=False, default="alarm")
-    is_active       = Column(Boolean, nullable=False, default=True)
-    created_at      = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    fired_at        = Column(DateTime(timezone=True), nullable=True)
-
-
-class SoccerFavoritePlayerDB(_Base):
-    """Persistent soccer favorite player (e.g. hat-trick watch)."""
-    __tablename__ = "soccer_favorites"
-
-    user_token   = Column(String, primary_key=True)
-    player_id    = Column(String, primary_key=True)
-    player_name  = Column(String, nullable=True)
-    team_id      = Column(String, nullable=True)
-    # Alternate team ids tracked for this player beyond the primary club — most
-    # importantly the player's NATIONAL TEAM, so favoriting e.g. Mbappé surfaces
-    # France's games too. Comma-separated; the list endpoint folds them into
-    # `team_ids` which the feed matches against.
-    alt_team_ids = Column(String, nullable=True)
-    config       = Column(_JSONB, nullable=False, default=dict)
-    alert_type   = Column(String, nullable=False, default="alarm")
-    paused       = Column(Boolean, nullable=False, default=False)
-    created_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class SoccerFavoriteTeamDB(_Base):
-    """Persistent soccer favorite team (drives team-scoped drama alerts)."""
-    __tablename__ = "soccer_favorite_teams"
-
-    user_token        = Column(String,  primary_key=True)
-    team_id           = Column(String,  primary_key=True)
-    team_name         = Column(String,  nullable=True)
-    competition_id    = Column(String,  nullable=True)
-    alt_team_ids      = Column(String,  nullable=True)   # comma-sep other provider ids
-    competitions      = Column(String,  nullable=True)   # comma-sep all leagues
-    drama_threshold   = Column(Float,   nullable=False, default=7.0)
-    alert_type        = Column(String,  nullable=False, default="alarm")
-    paused            = Column(Boolean, nullable=False, default=False)
-    notify_at_kickoff = Column(Boolean, nullable=False, default=False)
-    # Full per-match criteria (drama_radar/late_drama/match_moments/card_penalty/
-    # sensation), same shape as a per-match alarm config. When present the monitor
-    # applies ALL enabled criteria to the team's matches; when null it falls back
-    # to the legacy drama_threshold + notify_at_kickoff behavior.
-    config            = Column(_JSONB,  nullable=True)
-    created_at        = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class SoccerFavoriteCompetitionDB(_Base):
-    """Persistent followed soccer competition. Applies the same alert criteria as
-    a favorite team to EVERY live match in the competition: a drama-radar alert
-    (score.total >= drama_threshold) and, when notify_at_kickoff, a kickoff alert.
-    alert_type='silent' (the default / "Just Follow") = display-only, no alerts."""
-    __tablename__ = "soccer_favorite_competitions"
-
-    user_token        = Column(String,  primary_key=True)
-    competition_id    = Column(String,  primary_key=True)
-    drama_threshold   = Column(Float,   nullable=False, default=7.0)
-    alert_type        = Column(String,  nullable=True, default="silent")
-    notify_at_kickoff = Column(Boolean, nullable=False, default=False)
-    paused            = Column(Boolean, nullable=False, default=False)
-    # Full per-match criteria applied to EVERY match in the competition (same
-    # shape as a per-match alarm config). Null → legacy drama+kickoff behavior.
-    config            = Column(_JSONB,  nullable=True)
-    created_at        = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class WatchScoreCacheDB(_Base):
-    """
-    Persisted *final* watch scores so they survive restarts and deploys.
-
-    A finished game's score is immutable, so a row here is permanent — written
-    once when first computed, read forever after. This is what makes the feed
-    badges instant: without it the in-memory cache is wiped on every Railway
-    redeploy / cold-start and the app re-pays the BSD recompute. Live scores are
-    NOT persisted (they change) — they stay in the in-memory cache (45 s TTL).
-    """
-    __tablename__ = "watch_score_cache"
-
-    id            = Column(String, primary_key=True)   # "{league}_{date}_{home}_{away}"
-    league        = Column(String, index=True)
-    date          = Column(String, index=True)
-    home          = Column(String)
-    away          = Column(String)
-    score         = Column(Float)
-    tension       = Column(Float)
-    flow          = Column(Float)
-    clutch        = Column(Float)
-    overtime      = Column(Boolean, default=False)
-    buzzer_beater = Column(Boolean, default=False)
-    computed_at   = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class CalendarSubscriptionDB(_Base):
-    """Opaque, revocable calendar token -> subscription scope. The public webcal
-    URL carries only this random token, never the FCM user_token."""
-    __tablename__ = "calendar_subscriptions"
-
-    token      = Column(String, primary_key=True)            # secrets.token_urlsafe(24)
-    user_token = Column(String, nullable=False, index=True)  # FCM push token (private)
-    scope      = Column(String, nullable=False)              # favorites|custom|all|world_cup
-    params     = Column(_JSONB, nullable=False, default=dict)
-    revoked    = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-class SoccerHistoricPrefDB(_Base):
-    """Per-user "Football Historic Moments" config. Its own table (not extra
-    columns on user_preferences) so create_all provisions it with no ALTER, and
-    the per-category flags live in one JSONB blob — new moment types need no
-    schema change."""
-    __tablename__ = "soccer_historic_prefs"
-
-    user_token  = Column(String, primary_key=True)
-    enabled     = Column(Boolean, nullable=False, default=False)
-    alert_type  = Column(String,  nullable=False, default="silent")
-    categories  = Column(_JSONB,  nullable=False, default=dict)   # {category_key: bool}
-    updated_at  = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-
-
-def _mint_calendar_token() -> str:
-    """High-entropy opaque token for calendar subscription URLs (~192 bits)."""
-    return secrets.token_urlsafe(24)
-
-
 # ─── Calendar subscription config + per-token ICS cache ─────────────────────
 import time as _time  # noqa: E402  (monotonic clock for the ICS TTL cache)
 _CAL_HOST = "clutchalarm.com"
@@ -385,135 +105,14 @@ _CAL_NAMES = {
 }
 
 
-def _init_db() -> None:
-    """Create tables if they don't already exist, and run lightweight migrations."""
-    if engine is None:
-        log.warning("DB: No DATABASE_URL set – skipping table creation.")
-        return
-    try:
-        _Base.metadata.create_all(bind=engine)
-        log.info("DB: tables ready.")
-    except Exception as exc:
-        log.error("DB: failed to create tables – %s", exc)
-        return
-    migrations = [
-        "ALTER TABLE alarms ADD COLUMN target_name   VARCHAR",
-        "ALTER TABLE alarms ADD COLUMN start_quarter INTEGER",
-        "ALTER TABLE favorites RENAME COLUMN hot_start_pts TO early_pts",
-        "ALTER TABLE favorites RENAME COLUMN hot_start_q   TO early_pts_q",
-        "ALTER TABLE user_preferences ADD COLUMN hist_alert_type VARCHAR NOT NULL DEFAULT 'silent'",
-        "ALTER TABLE favorites      ADD COLUMN alert_type VARCHAR DEFAULT 'silent'",
-        "ALTER TABLE favorite_teams ADD COLUMN alert_type VARCHAR DEFAULT 'silent'",
-        # Partial index so is_active=True scans are fast even with thousands of rows
-        "CREATE INDEX idx_alarms_active ON alarms (is_active) WHERE is_active = TRUE",
-        # Fields needed to restart monitoring threads after a server restart
-        "ALTER TABLE alarms ADD COLUMN game_id    VARCHAR",
-        "ALTER TABLE alarms ADD COLUMN game_name  VARCHAR",
-        "ALTER TABLE alarms ADD COLUMN alert_type    VARCHAR DEFAULT 'alarm'",
-        "ALTER TABLE alarms ADD COLUMN home_team_id  VARCHAR",
-        "ALTER TABLE alarms ADD COLUMN away_team_id  VARCHAR",
-        "ALTER TABLE alarms ADD COLUMN created_at TIMESTAMPTZ",
-        "ALTER TABLE favorites ADD COLUMN broadcast_only BOOLEAN DEFAULT FALSE NOT NULL",
-        "ALTER TABLE favorite_teams ADD COLUMN broadcast_only BOOLEAN DEFAULT FALSE NOT NULL",
-        "ALTER TABLE user_preferences ADD COLUMN sound_channel VARCHAR NOT NULL DEFAULT 'classic_alarm'",
-        "ALTER TABLE alarms ADD COLUMN notify_at_start BOOLEAN DEFAULT FALSE NOT NULL",
-        "ALTER TABLE favorite_teams ADD COLUMN notify_at_start BOOLEAN DEFAULT FALSE NOT NULL",
-        "ALTER TABLE user_preferences ADD COLUMN language VARCHAR NOT NULL DEFAULT 'en'",
-        "ALTER TABLE alarms ADD COLUMN game_date VARCHAR",
-        "ALTER TABLE favorites ADD COLUMN paused BOOLEAN DEFAULT FALSE NOT NULL",
-        "ALTER TABLE favorite_teams ADD COLUMN paused BOOLEAN DEFAULT FALSE NOT NULL",
-        # League scoping (NBA, Euroleague, EuroCup, BCL, Winner League)
-        "ALTER TABLE favorite_teams ADD COLUMN league VARCHAR DEFAULT 'nba'",
-        "ALTER TABLE favorites      ADD COLUMN league VARCHAR DEFAULT 'nba'",
-        "ALTER TABLE user_preferences ADD COLUMN radar_leagues VARCHAR NOT NULL DEFAULT 'nba'",
-        "ALTER TABLE alarms         ADD COLUMN league VARCHAR DEFAULT 'nba'",
-        "ALTER TABLE favorites      ADD COLUMN skip_euroleague_evening BOOLEAN DEFAULT FALSE NOT NULL",
-        "ALTER TABLE favorite_teams ADD COLUMN skip_euroleague_evening BOOLEAN DEFAULT FALSE NOT NULL",
-        "ALTER TABLE soccer_favorite_teams ADD COLUMN alt_team_ids VARCHAR",
-        "ALTER TABLE soccer_favorite_teams ADD COLUMN competitions VARCHAR",
-        # Soccer favorite PLAYERS gained alt ids (national team + provider ids).
-        # Without this the upsert handler set row.alt_team_ids on an unmapped
-        # attribute, so a player's national-team / alternate ids were silently
-        # dropped and never matched in the feed.
-        "ALTER TABLE soccer_favorites ADD COLUMN alt_team_ids VARCHAR",
-        "ALTER TABLE favorite_teams ADD COLUMN alt_team_ids VARCHAR",
-        "ALTER TABLE soccer_alarms ADD COLUMN match_name VARCHAR",
-        # FavoritePlayerDB columns added to the model after the original
-        # `favorites` table was created. Without these, GET /settings does a
-        # `SELECT favorites.team_id ...` that 500s on UndefinedColumn — the
-        # handler swallows it and returns empty defaults, so NO favorites
-        # (teams or players) ever come back even though the saves succeeded.
-        "ALTER TABLE favorites ADD COLUMN alt_team_ids VARCHAR",
-        "ALTER TABLE favorites ADD COLUMN team_id   VARCHAR",
-        "ALTER TABLE favorites ADD COLUMN team_name VARCHAR",
-        "ALTER TABLE favorites ADD COLUMN td_watch  BOOLEAN DEFAULT FALSE NOT NULL",
-        # Followed-competition alert criteria (league-wide soccer alarms).
-        "ALTER TABLE soccer_favorite_competitions ADD COLUMN alert_type VARCHAR DEFAULT 'silent'",
-        "ALTER TABLE soccer_favorite_competitions ADD COLUMN notify_at_kickoff BOOLEAN DEFAULT FALSE NOT NULL",
-        "ALTER TABLE soccer_favorite_competitions ADD COLUMN paused BOOLEAN DEFAULT FALSE NOT NULL",
-        # Full per-match criteria for team/league follows (1:1 with match alerts).
-        "ALTER TABLE soccer_favorite_teams ADD COLUMN config JSONB",
-        "ALTER TABLE soccer_favorite_competitions ADD COLUMN config JSONB",
-    ]
-    for sql in migrations:
-        try:
-            with engine.connect() as conn:
-                conn.execute(text(sql))
-                conn.commit()
-        except Exception:
-            pass  # column already exists – safe to ignore
-
-    # ── v3 (soccer) — load multi-statement SQL file ───────────────────────
-    soccer_schema_path = Path(__file__).resolve().parent / "migrations" / "001_soccer_schema.sql"
-    if soccer_schema_path.exists():
-        soccer_sql = soccer_schema_path.read_text(encoding="utf-8")
-        # Statements separated by `;\n` (semicolons inside JSONB defaults won't trip
-        # this because we keep them quoted on one line)
-        for stmt in [s.strip() for s in soccer_sql.split(";\n") if s.strip()]:
-            try:
-                with engine.connect() as conn:
-                    conn.execute(text(stmt))
-                    conn.commit()
-            except Exception as exc:
-                log.warning("DB: soccer migration skipped (%s): %s", exc, stmt[:80])
-
-
-def _migrate_team_ids_to_365() -> None:
-    """
-    Migrate any legacy team IDs (legacy or API-Basketball) in favorite_teams
-    to 365scores IDs. Safe to re-run; rows already on 365 IDs are skipped.
-
-    Player IDs are not auto-migrated — users re-add players from the in-app
-    roster, which now serves 365scores IDs.
-    """
-    if engine is None:
-        return
-    from score365_adapter import LEGACY_TO_365_TEAM_ID
-
-    try:
-        with Session(engine) as session:
-            teams = session.query(FavoriteTeamDB).all()
-            migrated = 0
-            for t in teams:
-                new_id = LEGACY_TO_365_TEAM_ID.get(t.team_id)
-                if new_id and new_id != t.team_id:
-                    t.team_id = new_id
-                    migrated += 1
-            if migrated:
-                session.commit()
-                log.info("ID MIGRATION: %d favorite_team row(s) → 365scores IDs.", migrated)
-    except Exception as exc:
-        log.error("ID MIGRATION failed: %s", exc)
-
-
 # ── DB Alarm Deactivation (called by monitoring threads in monitor.py) ─────────
 
 def _deactivate_db_alarm(target_id: str) -> None:
     """Set is_active=False for all active Alarm rows matching target_id."""
-    if engine is None:
+    if db.engine is None:
         return
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             rows = (
                 session.query(Alarm)
                        .filter(Alarm.is_active.is_(True), Alarm.target_id == target_id)
@@ -704,10 +303,10 @@ def _invalidate_push_token(push_token: str) -> None:
     and registers a new token, _migrate_token re-keys all rows to the fresh
     token so nothing is lost.
     """
-    if engine is None or not push_token:
+    if db.engine is None or not push_token:
         return
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             deactivated = (
                 session.query(Alarm)
                 .filter(Alarm.user_token == push_token, Alarm.is_active.is_(True))
@@ -728,10 +327,10 @@ register_db_invalidate_token(_invalidate_push_token)
 
 def _save_notification(user_token: str, title: str, body: str) -> None:
     """Save a sent notification to history for Trophy Room."""
-    if engine is None:
+    if db.engine is None:
         return
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             session.add(NotificationHistoryDB(
                 user_token=user_token, title=title, body=body,
             ))
@@ -744,10 +343,10 @@ register_db_save_notification(_save_notification)
 
 
 def _get_user_language_from_db(push_token: str) -> str:
-    if engine is None:
+    if db.engine is None:
         return "en"
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             pref = session.get(UserPreferenceDB, push_token)
             if pref and hasattr(pref, 'language') and pref.language:
                 return pref.language
@@ -768,10 +367,10 @@ def _migrate_token(old_token: str, new_token: str) -> None:
     Uses raw SQL UPDATE for UserPreferenceDB because its PK is user_token
     and SQLAlchemy ORM does not support in-place PK changes.
     """
-    if engine is None or not old_token or not new_token or old_token == new_token:
+    if db.engine is None or not old_token or not new_token or old_token == new_token:
         return
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             session.query(FavoritePlayerDB).filter_by(user_token=old_token).update(
                 {"user_token": new_token}, synchronize_session=False
             )
@@ -822,10 +421,10 @@ def _persist_fired_alert(key: str) -> None:
     Called by _fire_once immediately after adding the key to the in-memory set,
     so the record survives a server restart during the same UTC day.
     """
-    if engine is None:
+    if db.engine is None:
         return
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             existing = session.get(FiredAlertDB, key)
             if existing is None:
                 session.add(FiredAlertDB(key=key, fired_at=datetime.now(UTC)))
@@ -839,10 +438,10 @@ register_db_persist_fired(_persist_fired_alert)
 
 def _check_fired_alert_in_db(key: str) -> bool:
     """Return True if this key was already fired today (exists in FiredAlertDB)."""
-    if engine is None:
+    if db.engine is None:
         return False
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             return session.get(FiredAlertDB, key) is not None
     except Exception:
         return False
@@ -856,13 +455,13 @@ def _load_fired_alerts_from_db() -> None:
     At startup: load today's fired-alert keys from DB into the in-memory set,
     then delete rows from previous days (they're no longer needed).
     """
-    if engine is None:
+    if db.engine is None:
         return
     try:
         # The alert day, so a restart after Eastern midnight still remembers
         # what a late game already sent (see monitor._ALERT_DAY_ROLLOVER).
         today_prefix = _alert_day()
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             rows = session.query(FiredAlertDB).all()
             today_keys  = {r.key for r in rows if r.key.startswith(today_prefix)}
             stale_keys  = [r.key for r in rows if not r.key.startswith(today_prefix)]
@@ -882,11 +481,11 @@ def _load_fired_alerts_from_db() -> None:
 
 def _purge_old_alarms() -> None:
     """Delete inactive alarms older than 7 days to keep the table lean."""
-    if engine is None:
+    if db.engine is None:
         return
     try:
         cutoff = datetime.now(UTC) - timedelta(days=7)
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             deleted = (
                 session.query(Alarm)
                 .filter(Alarm.is_active.is_(False))
@@ -910,10 +509,10 @@ def _cleanup_prefixed_alarms() -> None:
     a prefixed ID, so these alarms would never fire and would linger in the
     user's list until their game_date passes.
     """
-    if engine is None:
+    if db.engine is None:
         return
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             stale = (
                 session.query(Alarm)
                 .filter(
@@ -946,10 +545,10 @@ def _get_all_users_for_radar() -> list[dict]:
 
     Uses 3 bulk queries + Python grouping — never opens more than 1 DB session.
     """
-    if engine is None:
+    if db.engine is None:
         return []
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             all_players: list[FavoritePlayerDB]  = session.query(FavoritePlayerDB).all()
             all_teams:   list[FavoriteTeamDB]    = session.query(FavoriteTeamDB).all()
             all_leagues: list[FavoriteLeagueDB]  = session.query(FavoriteLeagueDB).all()
@@ -1309,13 +908,13 @@ async def _alarm_poller() -> None:
     shortly before the next scheduled game.
     """
     while True:
-        if engine is None:
+        if db.engine is None:
             await asyncio.sleep(60)
             continue
         alarms: list = []
         alarms_by_league: dict[str, list[Alarm]] = {}
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 alarms = (
                     session.query(Alarm)
                            .filter(Alarm.is_active.is_(True))
@@ -1346,7 +945,7 @@ async def _alarm_poller() -> None:
 
             # Drop the stale ones first so we never check them
             if stale:
-                with Session(engine) as session:
+                with Session(db.engine) as session:
                     for a in stale:
                         row = session.get(Alarm, a.id)
                         if row:
@@ -1408,7 +1007,7 @@ async def _alarm_poller() -> None:
 
                         if not _fire_once(dedup_key, alarm.user_token):
                             # Already fired by radar or a previous poller tick — skip
-                            with Session(engine) as session:
+                            with Session(db.engine) as session:
                                 db_row = session.get(Alarm, alarm.id)
                                 if db_row:
                                     db_row.is_active = False
@@ -1428,7 +1027,7 @@ async def _alarm_poller() -> None:
                             sound_channel="classic_alarm",
                             alert_type=alarm.alert_type or "alarm",
                         )
-                        with Session(engine) as session:
+                        with Session(db.engine) as session:
                             db_row = session.get(Alarm, alarm.id)
                             if db_row:
                                 db_row.is_active = False
@@ -1436,7 +1035,7 @@ async def _alarm_poller() -> None:
                     elif result is None:
                         log.info("ALARM EXPIRED   | alarm_id=%d | %s | condition never met | ...%s",
                                  alarm.id, alarm.target_name or alarm.target_id, alarm.user_token[-8:])
-                        with Session(engine) as session:
+                        with Session(db.engine) as session:
                             db_row = session.get(Alarm, alarm.id)
                             if db_row:
                                 db_row.is_active = False
@@ -1479,10 +1078,10 @@ def _restart_alarm_threads_from_db() -> None:
     the poller will pick them up on its next tick and either fire or expire
     them per (date, league) without any NBA-only assumptions.
     """
-    if engine is None:
+    if db.engine is None:
         return
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             active_alarms = (
                 session.query(Alarm)
                 .filter(Alarm.is_active.is_(True))
@@ -1555,7 +1154,7 @@ def _bsd_ws_sub_manager_loop() -> None:
             # alarm-priority the docstring always promised but never did.
             alarm_eids: set[int] = set()
             try:
-                with Session(engine) as session:
+                with Session(db.engine) as session:
                     rows = session.query(SoccerAlarmDB.match_id).filter(
                         SoccerAlarmDB.is_active.is_(True),
                         SoccerAlarmDB.match_id.isnot(None),
@@ -1698,7 +1297,7 @@ async def lifespan(_app: FastAPI):
             send_push=_send_push_notification,
             get_user_language=_get_user_language_from_db,
             fire_once=_fire_once,
-            db_engine=engine,
+            db_engine=db.engine,
             alarm_model=SoccerAlarmDB,
             comp_follow_model=SoccerFavoriteCompetitionDB,
             team_follow_model=SoccerFavoriteTeamDB,
@@ -1784,9 +1383,9 @@ async def livez():
 def health():
     db_ok = False
     db_msg = "no DATABASE_URL configured"
-    if engine is not None:
+    if db.engine is not None:
         try:
-            with engine.connect() as conn:
+            with db.engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
             db_ok = True
             db_msg = "connected"
@@ -1834,7 +1433,7 @@ def set_alarm(req: SetAlarmRequest):
     """Persist a new alarm to PostgreSQL."""
     if not req.user_token or not req.user_token.strip():
         raise HTTPException(status_code=400, detail="user_token is required.")
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
     condition_type = req.condition_type.strip().lower()
     if condition_type not in ("points", "score_diff", "triple_double"):
@@ -1842,7 +1441,7 @@ def set_alarm(req: SetAlarmRequest):
             status_code=400,
             detail="condition_type must be 'points', 'score_diff', or 'triple_double'.",
         )
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         # Remove any existing active alarm for this user + target + condition slot.
         # For "points", pts_goal (start_quarter=0) and pts_early (start_quarter>0)
         # are independent — match on whether start_quarter is zero/nonzero to allow
@@ -1925,9 +1524,9 @@ async def start_alarm(req: AlarmRequest):
     # keeps the poller, dedup logic, and boxscore path unchanged.
     monitor_game_id = _resolve_monitor_game_id(req.game_id, req.game_name, league, game_date)
 
-    if engine is not None:
+    if db.engine is not None:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 # Dedup: replace any existing active alarm for same user+game.
                 # Match on both the original (possibly prefixed) and the resolved
                 # ID so re-setting an alarm always cancels the previous one even
@@ -2005,7 +1604,7 @@ async def start_player_alarm(req: PlayerAlarmRequest):
     # player-stat lookups.  target_id stays as the player ID (365scores).
     monitor_game_id = _resolve_monitor_game_id(req.game_id, req.game_name, league, game_date)
 
-    if engine is not None:
+    if db.engine is not None:
         try:
             if req.condition == "triple_double":
                 condition_type = "triple_double"
@@ -2016,7 +1615,7 @@ async def start_player_alarm(req: PlayerAlarmRequest):
             else:  # pts_goal
                 condition_type = "points"
                 start_q = None
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 # Dedup: replace any existing active alarm for same user+player+condition
                 q = session.query(Alarm).filter(
                     Alarm.user_token     == req.push_token,
@@ -2155,10 +1754,10 @@ _SETTINGS_DEFAULTS = {
 
 @app.get("/settings")
 def get_settings(user_token: str = ""):
-    if engine is None or not user_token:
+    if db.engine is None or not user_token:
         return dict(_SETTINGS_DEFAULTS)
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             players = session.query(FavoritePlayerDB).filter_by(user_token=user_token).all()
             teams   = session.query(FavoriteTeamDB).filter_by(user_token=user_token).all()
             leagues = session.query(FavoriteLeagueDB).filter_by(user_token=user_token).all()
@@ -2283,9 +1882,9 @@ class GlobalRadarSettings(BaseModel):
 @app.post("/settings/global-radar")
 def update_global_radar(req: GlobalRadarSettings):
     leagues_str = _join_leagues(req.leagues)
-    if engine is not None and req.user_token:
+    if db.engine is not None and req.user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 pref = session.get(UserPreferenceDB, req.user_token)
                 if pref:
                     pref.radar_enabled = req.enabled
@@ -2330,9 +1929,9 @@ class FavoriteTeam(BaseModel):
 @app.post("/settings/teams")
 def upsert_team(req: FavoriteTeam):
     league = req.league if req.league in _VALID_LEAGUES else "nba"
-    if engine is not None and req.user_token:
+    if db.engine is not None and req.user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 existing = session.query(FavoriteTeamDB).filter_by(
                     user_token=req.user_token, team_id=req.team_id
                 ).first()
@@ -2368,9 +1967,9 @@ def upsert_team(req: FavoriteTeam):
 
 @app.delete("/settings/teams/{team_id}")
 def remove_team(team_id: str, user_token: str = ""):
-    if engine is not None and user_token:
+    if db.engine is not None and user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 row = session.query(FavoriteTeamDB).filter_by(
                     user_token=user_token, team_id=team_id
                 ).first()
@@ -2398,9 +1997,9 @@ def upsert_league(req: FavoriteLeague):
     league = req.league if req.league in _VALID_LEAGUES else None
     if league is None:
         raise HTTPException(status_code=400, detail=f"unknown basketball league '{req.league}'")
-    if engine is not None and req.user_token:
+    if db.engine is not None and req.user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 existing = session.query(FavoriteLeagueDB).filter_by(
                     user_token=req.user_token, league=league
                 ).first()
@@ -2425,9 +2024,9 @@ def upsert_league(req: FavoriteLeague):
 
 @app.delete("/settings/leagues/{league}")
 def remove_league(league: str, user_token: str = ""):
-    if engine is not None and user_token:
+    if db.engine is not None and user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 row = session.query(FavoriteLeagueDB).filter_by(
                     user_token=user_token, league=league
                 ).first()
@@ -2458,9 +2057,9 @@ class FavoritePlayer(BaseModel):
 @app.post("/settings/players")
 def upsert_player(req: FavoritePlayer):
     league = req.league if req.league in _VALID_LEAGUES else "nba"
-    if engine is not None and req.user_token:
+    if db.engine is not None and req.user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 existing = session.query(FavoritePlayerDB).filter_by(
                     user_token=req.user_token, target_id=req.player_id
                 ).first()
@@ -2498,9 +2097,9 @@ def upsert_player(req: FavoritePlayer):
 
 @app.delete("/settings/players/{player_id}")
 def remove_player(player_id: str, user_token: str = ""):
-    if engine is not None and user_token:
+    if db.engine is not None and user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 row = session.query(FavoritePlayerDB).filter_by(
                     user_token=user_token, target_id=player_id
                 ).first()
@@ -2527,9 +2126,9 @@ class HistoricalSettings(BaseModel):
 
 @app.post("/settings/historical")
 def update_historical(req: HistoricalSettings):
-    if engine is not None and req.user_token:
+    if db.engine is not None and req.user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 pref = session.get(UserPreferenceDB, req.user_token)
                 if pref:
                     pref.historical_mode_enabled = req.enabled
@@ -2572,9 +2171,9 @@ class SoccerHistoricSettings(BaseModel):
 @app.post("/settings/soccer-historic")
 def update_soccer_historic(req: SoccerHistoricSettings):
     cats = {str(k): bool(v) for k, v in (req.categories or {}).items()}
-    if engine is not None and req.user_token:
+    if db.engine is not None and req.user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 row = session.get(SoccerHistoricPrefDB, req.user_token)
                 if row:
                     row.enabled    = req.enabled
@@ -2627,9 +2226,9 @@ def register_token(req: RegisterTokenRequest):
         _migrate_token(req.old_token, req.push_token)
     save_push_token(req.push_token, req.sound_channel)
     # Persist sound_channel to DB (per-user, survives restarts)
-    if engine is not None:
+    if db.engine is not None:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 pref = session.get(UserPreferenceDB, req.push_token)
                 if pref:
                     pref.sound_channel = req.sound_channel
@@ -3413,10 +3012,10 @@ def _drama_snapshot_series(match_id: str) -> dict[int, dict]:
     LATEST snapshot in each minute (these carry the WebSocket enrichment: win-prob
     swing, attack surge, near-miss/saves). Empty when the match was never monitored
     (no alarm/follow on its competition) or the DB is unavailable."""
-    if engine is None or not match_id:
+    if db.engine is None or not match_id:
         return {}
     try:
-        with engine.connect() as conn:
+        with db.engine.connect() as conn:
             rows = conn.execute(text(
                 "SELECT DISTINCT ON (minute) minute, state_score, momentum_score, "
                 "       events_score, stakes_mult, drama_total "
@@ -3794,7 +3393,7 @@ class SoccerAlarmRequest(BaseModel):
 @app.post("/soccer-alarm")
 def soccer_alarm_create(req: SoccerAlarmRequest):
     """Create a soccer alarm. Returns the row id for later deletion."""
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
     if not req.user_token.strip():
         raise HTTPException(status_code=400, detail="user_token is required.")
@@ -3831,7 +3430,7 @@ def soccer_alarm_create(req: SoccerAlarmRequest):
         cfg.update(dog)  # underdog_is_home / team_id / name / win_prob
         req.config = cfg
 
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         # Idempotency: if an active alarm already exists for the same (user, type, match, player),
         # update it in place rather than stacking duplicates.
         existing = session.query(SoccerAlarmDB).filter(
@@ -3882,11 +3481,11 @@ def soccer_alarm_create(req: SoccerAlarmRequest):
 @app.delete("/soccer-alarm/{alarm_id}")
 def soccer_alarm_delete(alarm_id: int, user_token: str = ""):
     """Deactivate a soccer alarm. Requires the same user_token that created it."""
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
     if not user_token.strip():
         raise HTTPException(status_code=400, detail="user_token is required.")
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         alarm = session.query(SoccerAlarmDB).filter(
             SoccerAlarmDB.id == alarm_id,
             SoccerAlarmDB.user_token == user_token,
@@ -3915,11 +3514,11 @@ def _match_name_he(name: str | None) -> str | None:
 @app.get("/soccer-alarms")
 def soccer_alarms_list(user_token: str = ""):
     """List a user's active soccer alarms."""
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
     if not user_token.strip():
         raise HTTPException(status_code=400, detail="user_token is required.")
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         rows = session.query(SoccerAlarmDB).filter(
             SoccerAlarmDB.user_token == user_token,
             SoccerAlarmDB.is_active.is_(True),
@@ -3993,7 +3592,7 @@ class SoccerFavoriteCompetitionRequest(BaseModel):
 
 
 def _require_token(user_token: str) -> None:
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
     if not user_token.strip():
         raise HTTPException(status_code=400, detail="user_token is required.")
@@ -4004,7 +3603,7 @@ def _require_token(user_token: str) -> None:
 @app.post("/soccer/favorites/players")
 def soccer_fav_player_upsert(req: SoccerFavoritePlayerRequest):
     _require_token(req.user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.get(SoccerFavoritePlayerDB, (req.user_token, req.player_id))
         if row is None:
             row = SoccerFavoritePlayerDB(
@@ -4069,7 +3668,7 @@ def _resolve_national_team_id(req: "SoccerFavoritePlayerRequest") -> str | None:
 @app.delete("/soccer/favorites/players/{player_id}")
 def soccer_fav_player_delete(player_id: str, user_token: str = ""):
     _require_token(user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.get(SoccerFavoritePlayerDB, (user_token, player_id))
         if row is None:
             raise HTTPException(status_code=404, detail="favorite player not found.")
@@ -4081,7 +3680,7 @@ def soccer_fav_player_delete(player_id: str, user_token: str = ""):
 @app.get("/soccer/favorites/players")
 def soccer_fav_players_list(user_token: str = ""):
     _require_token(user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         rows = session.query(SoccerFavoritePlayerDB).filter(
             SoccerFavoritePlayerDB.user_token == user_token,
         ).order_by(SoccerFavoritePlayerDB.created_at.desc()).all()
@@ -4126,7 +3725,7 @@ def soccer_fav_team_upsert(req: SoccerFavoriteTeamRequest):
     comps   = [c for c in dict.fromkeys(req.competitions) if c]
     if not comps and req.competition_id:
         comps = [req.competition_id]
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.get(SoccerFavoriteTeamDB, (req.user_token, req.team_id))
         if row is None:
             row = SoccerFavoriteTeamDB(
@@ -4150,7 +3749,7 @@ def soccer_fav_team_upsert(req: SoccerFavoriteTeamRequest):
 @app.delete("/soccer/favorites/teams/{team_id}")
 def soccer_fav_team_delete(team_id: str, user_token: str = ""):
     _require_token(user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.get(SoccerFavoriteTeamDB, (user_token, team_id))
         if row is None:
             raise HTTPException(status_code=404, detail="favorite team not found.")
@@ -4162,7 +3761,7 @@ def soccer_fav_team_delete(team_id: str, user_token: str = ""):
 @app.get("/soccer/favorites/teams")
 def soccer_fav_teams_list(user_token: str = ""):
     _require_token(user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         rows = session.query(SoccerFavoriteTeamDB).filter(
             SoccerFavoriteTeamDB.user_token == user_token,
         ).order_by(SoccerFavoriteTeamDB.created_at.desc()).all()
@@ -4193,7 +3792,7 @@ def soccer_fav_teams_list(user_token: str = ""):
 @app.post("/soccer/favorites/competitions")
 def soccer_fav_competition_upsert(req: SoccerFavoriteCompetitionRequest):
     _require_token(req.user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.get(SoccerFavoriteCompetitionDB, (req.user_token, req.competition_id))
         if row is None:
             row = SoccerFavoriteCompetitionDB(
@@ -4213,7 +3812,7 @@ def soccer_fav_competition_upsert(req: SoccerFavoriteCompetitionRequest):
 @app.delete("/soccer/favorites/competitions/{competition_id}")
 def soccer_fav_competition_delete(competition_id: str, user_token: str = ""):
     _require_token(user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.get(SoccerFavoriteCompetitionDB, (user_token, competition_id))
         if row is None:
             raise HTTPException(status_code=404, detail="favorite competition not found.")
@@ -4225,7 +3824,7 @@ def soccer_fav_competition_delete(competition_id: str, user_token: str = ""):
 @app.get("/soccer/favorites/competitions")
 def soccer_fav_competitions_list(user_token: str = ""):
     _require_token(user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         rows = session.query(SoccerFavoriteCompetitionDB).filter(
             SoccerFavoriteCompetitionDB.user_token == user_token,
         ).order_by(SoccerFavoriteCompetitionDB.created_at.desc()).all()
@@ -4284,7 +3883,7 @@ def calendar_subscribe(req: CalendarSubscribeRequest):
         "custom_bball_teams": req.custom_bball_teams,
         "custom_bball_league_slugs": req.custom_bball_league_slugs,
     }
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         # Reuse an existing non-revoked subscription for (user, scope); for custom,
         # also require identical params so different custom sets get distinct tokens.
         q = session.query(CalendarSubscriptionDB).filter_by(
@@ -4319,7 +3918,7 @@ def calendar_ics_feed(token: str):
     if cached and cached[0] > _time.monotonic():
         return Response(content=cached[1], media_type="text/calendar; charset=utf-8",
                         headers={"Cache-Control": "public, max-age=300"})
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.get(CalendarSubscriptionDB, token)
         if row is None or row.revoked:
             raise HTTPException(status_code=404, detail="calendar not found")
@@ -4335,7 +3934,7 @@ def calendar_ics_feed(token: str):
 @app.post("/calendar/revoke")
 def calendar_revoke(req: CalendarRevokeRequest):
     _require_token(req.user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.get(CalendarSubscriptionDB, req.token)
         if row is None or row.user_token != req.user_token:
             raise HTTPException(status_code=404, detail="subscription not found")
@@ -4348,7 +3947,7 @@ def calendar_revoke(req: CalendarRevokeRequest):
 @app.get("/calendar/subscriptions")
 def calendar_subscriptions(user_token: str = ""):
     _require_token(user_token)
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         rows = session.query(CalendarSubscriptionDB).filter_by(
             user_token=user_token, revoked=False).order_by(
             CalendarSubscriptionDB.created_at.desc()).all()
@@ -4486,11 +4085,11 @@ def _load_persisted_watch_scores(league: str, date_str: str) -> dict[str, dict]:
     One query, so seeding a whole date is a single round-trip. Also warms the
     in-memory cache so repeat requests skip the DB entirely.
     """
-    if engine is None:
+    if db.engine is None:
         return {}
     out: dict[str, dict] = {}
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             rows = session.query(WatchScoreCacheDB).filter_by(
                 league=league, date=date_str).all()
             for r in rows:
@@ -4504,11 +4103,11 @@ def _load_persisted_watch_scores(league: str, date_str: str) -> dict[str, dict]:
 
 def _persist_watch_score(league: str, date_str: str, home: str, away: str, entry: dict) -> None:
     """Upsert a final score. No-op for live scores or when no DB is configured."""
-    if engine is None or entry.get("live"):
+    if db.engine is None or entry.get("live"):
         return
     key = f"{league}_{date_str}_{home}_{away}"
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             row = session.get(WatchScoreCacheDB, key)
             if row is None:
                 row = WatchScoreCacheDB(id=key, league=league, date=date_str,
@@ -4656,10 +4255,10 @@ def watch_scores(date: str = "", league: str = "nba", tz: str | None = None):
 @app.get("/trophy-room")
 def trophy_room(user_token: str = ""):
     """Get notification history for a user (Trophy Room)."""
-    if not user_token or engine is None:
+    if not user_token or db.engine is None:
         return {"notifications": []}
     try:
-        with Session(engine) as session:
+        with Session(db.engine) as session:
             rows = session.query(NotificationHistoryDB).filter_by(
                 user_token=user_token
             ).order_by(NotificationHistoryDB.sent_at.desc()).limit(50).all()
@@ -4780,9 +4379,9 @@ def active_monitors(user_token: str = ""):
             },
         }
 
-        if engine is not None and user_token:
+        if db.engine is not None and user_token:
             try:
-                with Session(engine) as session:
+                with Session(db.engine) as session:
                     # One query per table — all filtered by this user's token
                     alarm_rows  = (
                         session.query(Alarm)
@@ -4857,9 +4456,9 @@ def active_monitors(user_token: str = ""):
 
         # v3 soccer alarms — best-effort; never break the basketball path
         soccer_alarms: list[dict] = []
-        if engine is not None and user_token:
+        if db.engine is not None and user_token:
             try:
-                with Session(engine) as session:
+                with Session(db.engine) as session:
                     rows = (
                         session.query(SoccerAlarmDB)
                                .filter(SoccerAlarmDB.user_token == user_token,
@@ -4890,9 +4489,9 @@ def active_monitors(user_token: str = ""):
         soccer_fav_players: list[dict] = []
         soccer_fav_teams: list[dict]   = []
         soccer_fav_comps: list[dict]   = []
-        if engine is not None and user_token:
+        if db.engine is not None and user_token:
             try:
-                with Session(engine) as session:
+                with Session(db.engine) as session:
                     p_rows = (session.query(SoccerFavoritePlayerDB)
                                      .filter(SoccerFavoritePlayerDB.user_token == user_token)
                                      .all())
@@ -4957,9 +4556,9 @@ def active_monitors(user_token: str = ""):
 def cancel_game(game_id: str, user_token: str = ""):
     cancelled = cancel_game_alarm(game_id)
     # Also deactivate any matching DB alarm so the poller doesn't re-fire it
-    if engine is not None and user_token:
+    if db.engine is not None and user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 session.query(Alarm).filter(
                     Alarm.user_token == user_token,
                     Alarm.target_id  == game_id,
@@ -4976,9 +4575,9 @@ def cancel_game(game_id: str, user_token: str = ""):
 def cancel_player(player_id: str, user_token: str = ""):
     cancelled = cancel_player_alarm(player_id)
     # Also deactivate any matching DB alarm so the poller doesn't re-fire it
-    if engine is not None and user_token:
+    if db.engine is not None and user_token:
         try:
-            with Session(engine) as session:
+            with Session(db.engine) as session:
                 session.query(Alarm).filter(
                     Alarm.user_token == user_token,
                     Alarm.target_id  == player_id,
@@ -4994,11 +4593,11 @@ def cancel_player(player_id: str, user_token: str = ""):
 @app.delete("/active-monitors/db/{alarm_id}")
 def cancel_db_alarm(alarm_id: int, user_token: str = ""):
     """Permanently delete a PostgreSQL alarm after verifying ownership."""
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
     if not user_token:
         raise HTTPException(status_code=400, detail="user_token is required.")
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         alarm = session.get(Alarm, alarm_id)
         if alarm is None:
             raise HTTPException(status_code=404, detail="Alarm not found.")
@@ -5025,9 +4624,9 @@ class PauseRequest(BaseModel):
 
 @app.post("/settings/players/{player_id}/pause")
 def pause_player(player_id: str, req: PauseRequest):
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.query(FavoritePlayerDB).filter_by(
             user_token=req.user_token, target_id=player_id
         ).first()
@@ -5039,9 +4638,9 @@ def pause_player(player_id: str, req: PauseRequest):
 
 @app.post("/settings/teams/{team_id}/pause")
 def pause_team(team_id: str, req: PauseRequest):
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         row = session.query(FavoriteTeamDB).filter_by(
             user_token=req.user_token, team_id=team_id
         ).first()
@@ -5054,9 +4653,9 @@ def pause_team(team_id: str, req: PauseRequest):
 @app.post("/settings/favorites/pause-all")
 def pause_all_favorites(req: PauseRequest):
     """Pause or resume ALL favorite teams and players for a user at once."""
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         teams = session.query(FavoriteTeamDB).filter_by(user_token=req.user_token).all()
         for t in teams:
             t.paused = req.paused
@@ -5081,10 +4680,10 @@ def admin_broadcast(req: BroadcastRequest, x_admin_key: str = Header(default="")
     # Fail closed: an unset ADMIN_KEY must not let an empty header through.
     if not ADMIN_KEY or not secrets.compare_digest(x_admin_key, ADMIN_KEY):
         raise HTTPException(status_code=403, detail="Forbidden")
-    if engine is None:
+    if db.engine is None:
         raise HTTPException(status_code=503, detail="Database not configured.")
 
-    with Session(engine) as session:
+    with Session(db.engine) as session:
         tokens: set[str] = set()
         tokens.update(r[0] for r in session.query(Alarm.user_token).distinct())
         tokens.update(r[0] for r in session.query(FavoritePlayerDB.user_token).distinct())

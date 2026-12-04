@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
+import db
 import main, calendar_scope
 
 
@@ -15,8 +16,8 @@ def client(monkeypatch):
     # routes sees the same in-memory DB the tables were created on.
     eng = create_engine("sqlite://", connect_args={"check_same_thread": False},
                         poolclass=StaticPool)
-    main._Base.metadata.create_all(eng)
-    monkeypatch.setattr(main, "engine", eng)
+    db._Base.metadata.create_all(eng)
+    monkeypatch.setattr(db, "engine", eng)
     # one fake soccer match so the ICS has a VEVENT
     monkeypatch.setattr(calendar_scope, "collect_matches",
         lambda session, scope, params, user_token: [

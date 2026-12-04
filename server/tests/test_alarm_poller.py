@@ -13,6 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+import db
 import main
 import monitor
 
@@ -41,8 +42,8 @@ def _eastern(days_offset=0) -> str:
 def poller(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                            poolclass=StaticPool)
-    main._Base.metadata.create_all(engine)
-    monkeypatch.setattr(main, "engine", engine)
+    db._Base.metadata.create_all(engine)
+    monkeypatch.setattr(db, "engine", engine)
 
     env = {"scoreboards": {}, "fetches": [], "summary_fetches": [], "pushes": []}
 

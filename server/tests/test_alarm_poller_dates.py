@@ -17,6 +17,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+import db
 import main
 import monitor
 import score365_adapter as s365
@@ -54,8 +55,8 @@ def _raw_game(gid, tip, *, gap=2, group=3, text="Q4", clock="03:00"):
 def world(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                            poolclass=StaticPool)
-    main._Base.metadata.create_all(engine)
-    monkeypatch.setattr(main, "engine", engine)
+    db._Base.metadata.create_all(engine)
+    monkeypatch.setattr(db, "engine", engine)
     for mod in (main, monitor, s365):
         monkeypatch.setattr(mod, "datetime", _Clock)
     monkeypatch.setattr(monitor, "_FIRED_ALERTS", set())
