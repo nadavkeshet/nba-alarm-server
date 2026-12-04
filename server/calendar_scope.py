@@ -257,7 +257,7 @@ def _alt_ids(raw: str | None) -> list[str]:
 
 
 def _favorites_matches(session, params: dict, user_token: str, cache: dict) -> list[dict]:
-    from main import (
+    from db import (
         SoccerFavoriteTeamDB,
         SoccerFavoriteCompetitionDB,
         SoccerFavoritePlayerDB,
