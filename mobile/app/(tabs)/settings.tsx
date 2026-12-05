@@ -4,10 +4,12 @@ import messaging from '@react-native-firebase/messaging';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ALARM_SOUND_KEY } from '../../constants/storage-keys';
 import notifee, { AndroidImportance } from '@notifee/react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme, type AppColors } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
+  AppState,
   Clipboard,
   Linking,
   Modal,
@@ -75,6 +77,23 @@ export default function SettingsScreen() {
       setPendingSound(v);
     });
   }, []);
+
+  // A preview loops on the alarm stream, so stop it when the user leaves this
+  // screen or the app. Only a preview started here is stopped: the ref is
+  // empty otherwise, so this never touches a real alarm.
+  const previewingRef = useRef<string | null>(null);
+  useEffect(() => { previewingRef.current = previewingSound; }, [previewingSound]);
+  const stopPreview = useCallback(() => {
+    if (!previewingRef.current) return;
+    previewingRef.current = null;
+    try { NativeModules.AlarmChannel?.stopAlarmSound(); } catch {}
+    setPreviewingSound(null);
+  }, []);
+  useFocusEffect(useCallback(() => stopPreview, [stopPreview]));
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'background') stopPreview(); });
+    return () => sub.remove();
+  }, [stopPreview]);
 
   const handlePreview = (id: string) => {
     try {
