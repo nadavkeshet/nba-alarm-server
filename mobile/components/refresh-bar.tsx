@@ -36,16 +36,18 @@ export function RefreshBar({ visible }: { visible: boolean }) {
     transform: [{ translateX: x.value }],
   }));
 
-  if (!visible) return null;
-
+  // The 2 px strip is always there, empty while hidden, so the list below
+  // doesn't shift down and back up each time a refresh starts and ends.
   return (
-    <View style={{ height: 2, overflow: 'hidden', backgroundColor: `${colors.orange}28` }}>
-      <Animated.View
-        style={[
-          { height: 2, width: barW, borderRadius: 1, backgroundColor: colors.orange },
-          animStyle,
-        ]}
-      />
+    <View style={{ height: 2, overflow: 'hidden', backgroundColor: visible ? `${colors.orange}28` : 'transparent' }}>
+      {visible && (
+        <Animated.View
+          style={[
+            { height: 2, width: barW, borderRadius: 1, backgroundColor: colors.orange },
+            animStyle,
+          ]}
+        />
+      )}
     </View>
   );
 }

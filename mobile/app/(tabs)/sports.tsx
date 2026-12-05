@@ -14,7 +14,7 @@ import { useFocusEffect } from 'expo-router';
 
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { HamburgerButton } from '../../components/drawer-menu';
+import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { CompactMatchRow } from '../../components/compact-match-row';
 import { LeagueLogo } from '../../components/league-logo';
@@ -47,7 +47,6 @@ import { MatchSummaryView } from '../../views/match-summary-view';
 import { BasketballSummaryView } from '../../views/basketball-summary-view';
 import { BasketballAlarmSheet } from '../../views/basketball-alarm-sheet';
 import { SoccerAlarmSheet } from '../../views/soccer-alarm-sheet';
-import { tabHeaderTitle } from '../../constants/tokens';
 import { dateLabel, dateRange, localDateStr } from '../../utils/dates';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SPORTS_CACHE_KEY } from '../../constants/storage-keys';
@@ -115,15 +114,16 @@ export default function SportsScreen() {
   const [selectedBball, setSelectedBball]           = useState<{ game: BasketballGame; leagueId: string; yyyymmdd: string } | null>(null);
   const [selectedBballAlarm, setSelectedBballAlarm] = useState<{ game: BasketballGame; leagueId: string; yyyymmdd: string } | null>(null);
 
-  useEffect(() => {
-    getFollowStore().then(setFollowStore).catch(() => {});
+  // Re-read the follows on mount and on every focus, but keep the same object
+  // when nothing changed: a fresh object re-rendered the whole list right in
+  // the middle of the tab switch.
+  const refreshFollowStore = useCallback(() => {
+    getFollowStore()
+      .then(next => setFollowStore(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next)))
+      .catch(() => {});
   }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      getFollowStore().then(setFollowStore).catch(() => {});
-    }, [])
-  );
+  useEffect(() => { refreshFollowStore(); }, [refreshFollowStore]);
+  useFocusEffect(refreshFollowStore);
 
   // Accumulated results across all parallel requests (mutable ref, avoids stale closure)
   const accRef      = useRef<Map<string, DateGroup>>(new Map());
@@ -343,15 +343,7 @@ export default function SportsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View style={styles.headerRow}>
-          <HamburgerButton />
-        </View>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-          {t('sports.title')}
-        </Text>
-      </View>
+      <TabHeader title={t('sports.title')} />
 
       {/* Sport filter pills */}
       <SportFilterPills value={sportFilter} onChange={handleFilterChange} />
@@ -651,13 +643,6 @@ function BasketballRow({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-
-  header: {
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  headerRow: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6 },
-  headerTitle: { ...tabHeaderTitle, paddingHorizontal: 16, paddingBottom: 4 },
 
   centered: {
     flex: 1,

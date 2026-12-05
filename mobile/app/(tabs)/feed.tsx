@@ -21,11 +21,10 @@ import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-k
 
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { HamburgerButton } from '../../components/drawer-menu';
+import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { RefreshBar } from '../../components/refresh-bar';
 import { CompactMatchRow } from '../../components/compact-match-row';
-import { tabHeaderTitle } from '../../constants/tokens';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
 import { WC2026_SEARCH_TEAMS, WC2026_TEAMS } from '../../data/wc2026-teams';
@@ -518,24 +517,18 @@ export default function FeedScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View style={styles.searchRow}>
-          <HamburgerButton />
-          <TouchableOpacity
-            style={[styles.searchPill, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={() => setSearchVisible(true)}
-            activeOpacity={0.75}
-          >
-            <Ionicons name="search-outline" size={15} color={colors.textMuted} />
-            <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]}>
-              {t('sports.searchHint')}
-            </Text>
-          </TouchableOpacity>
-        </View>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-          {t('favorites.feed.title')}
-        </Text>
-      </View>
+      <TabHeader title={t('favorites.feed.title')}>
+        <TouchableOpacity
+          style={[styles.searchPill, { backgroundColor: colors.card, borderColor: colors.border }]}
+          onPress={() => setSearchVisible(true)}
+          activeOpacity={0.75}
+        >
+          <Ionicons name="search-outline" size={15} color={colors.textMuted} />
+          <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]}>
+            {t('sports.searchHint')}
+          </Text>
+        </TouchableOpacity>
+      </TabHeader>
 
       <SportFilterPills value={sportFilter} onChange={setSportFilter} />
       <RefreshBar visible={bgRefreshing} />
@@ -1372,11 +1365,8 @@ function BballRow({ game, onTap }: { game: FeedBballGame; onTap: () => void }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'transparent' },
-  searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6, gap: 8 },
   searchPill: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   searchPlaceholder: { fontSize: 14, flex: 1 },
-  headerTitle: { ...tabHeaderTitle, paddingHorizontal: 16, paddingBottom: 4 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   emptyTitle: { fontSize: 18, fontWeight: '700', marginBottom: 8, textAlign: 'center' },
   emptySubtitle: { fontSize: 14, textAlign: 'center', lineHeight: 20, marginBottom: 24 },

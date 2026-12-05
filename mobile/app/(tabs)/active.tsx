@@ -21,7 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SkeletonAlarmCard } from '../../components/skeleton-card';
 import { TeamBadge } from '../../components/TeamBadge';
-import { HamburgerButton } from '../../components/drawer-menu';
+import { TabHeader } from '../../components/tab-header';
 import { RefreshBar } from '../../components/refresh-bar';
 
 import { apiDelete, apiGet, apiPostJson } from '../../services/api';
@@ -29,7 +29,6 @@ import { translateGameName, teamFullToHe } from '../../utils/teamNames';
 import { listAlarms, deleteAlarm as deleteSoccerAlarm, getFavorites as getSoccerFavorites, deleteFavTeam as deleteSoccerFavTeam } from '../../services/soccer-service';
 import { unfollowTeam } from '../../services/follow-service';
 import type { SoccerAlarm, SoccerAlarmType, SoccerFavTeam, SoccerFavPlayer } from '../../types/soccer';
-import { tabHeaderTitle } from '../../constants/tokens';
 import { qLabel } from '../../utils/quarters';
 
 const TROPHY_KEY        = 'nba_alarm_recent_hits';
@@ -551,11 +550,7 @@ export default function ActiveScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={styles.header}>
-          <HamburgerButton />
-          <Text style={styles.headerTitle}>{t('active.title')}</Text>
-          <View style={{ width: 40 }} />
-        </View>
+        <TabHeader title={t('active.title')} />
         <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
           {[0, 1, 2].map(i => (
             <View key={i} style={styles.section}>
@@ -571,11 +566,7 @@ export default function ActiveScreen() {
   if (error) {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={styles.header}>
-          <HamburgerButton />
-          <Text style={styles.headerTitle}>{t('active.title')}</Text>
-          <View style={{ width: 40 }} />
-        </View>
+        <TabHeader title={t('active.title')} />
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
           <Ionicons name="cloud-offline-outline" size={48} color={C.border} />
           <Text style={[styles.emptyHint, { marginTop: 12 }]}>{error}</Text>
@@ -596,11 +587,7 @@ export default function ActiveScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <HamburgerButton />
-        <Text style={styles.headerTitle}>{t('active.title')}</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <TabHeader title={t('active.title')} />
 
       <RefreshBar visible={refreshing} />
       <ScrollView
@@ -1041,15 +1028,6 @@ export default function ActiveScreen() {
 const makeStyles = (C: AppColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
 
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: C.border,
-  },
-  headerTitle: { ...tabHeaderTitle, color: C.textPrimary },
 
   section: {
     marginHorizontal: 14, marginTop: 14,
