@@ -9,6 +9,7 @@ import { ALARM_SOUND_KEY, CONFETTI_PENDING_KEY, FCM_TOKEN_KEY } from '../constan
 import * as Updates from 'expo-updates';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
+import { Ionicons } from '@expo/vector-icons';
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -66,7 +67,10 @@ function RootLayoutInner() {
   const confettiTimer   = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
+  // Ionicons loads with the text fonts, so the tab bar and header icons are
+  // there on the first frame instead of popping in a moment later.
   const [fontsLoaded] = useFonts({
+    ...Ionicons.font,
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
