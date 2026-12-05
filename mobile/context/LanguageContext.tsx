@@ -28,6 +28,8 @@ interface LanguageContextValue {
   t:              TFunc;
   toggleLanguage: () => void;
   isHebrew:       boolean;
+  /** False until the saved language is read, so the app can keep the splash up. */
+  ready:          boolean;
 }
 
 const LanguageContext = createContext<LanguageContextValue>({
@@ -35,15 +37,20 @@ const LanguageContext = createContext<LanguageContextValue>({
   t:              makeT('en'),
   toggleLanguage: () => {},
   isHebrew:       false,
+  ready:          true,
 });
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLang] = useState<Lang>('en');
+  const [lang, setLang]   = useState<Lang>('en');
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem(LANG_KEY).then(val => {
-      if (val === 'en' || val === 'he') setLang(val);
-    });
+    AsyncStorage.getItem(LANG_KEY)
+      .then(val => {
+        if (val === 'en' || val === 'he') setLang(val);
+      })
+      .catch(() => {})
+      .finally(() => setReady(true));
   }, []);
 
   const toggleLanguage = useCallback(() => {
@@ -57,8 +64,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const t = useMemo(() => makeT(lang), [lang]);
 
   const value = useMemo(
-    () => ({ lang, t, toggleLanguage, isHebrew: lang === 'he' }),
-    [lang, t, toggleLanguage],
+    () => ({ lang, t, toggleLanguage, isHebrew: lang === 'he', ready }),
+    [lang, t, toggleLanguage, ready],
   );
 
   return (

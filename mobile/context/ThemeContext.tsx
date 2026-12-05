@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import { THEME_KEY } from '../constants/storage-keys';
 
@@ -49,6 +49,8 @@ interface ThemeContextValue {
   toggleTheme:     () => void;
   noSpoiler:       boolean;
   toggleNoSpoiler: () => void;
+  /** False until the saved choices are read, so the app can keep the splash up. */
+  ready:           boolean;
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
@@ -57,20 +59,24 @@ const ThemeContext = createContext<ThemeContextValue>({
   toggleTheme:     () => {},
   noSpoiler:       false,
   toggleNoSpoiler: () => {},
+  ready:           true,
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const [mode, setMode]           = useState<ThemeMode>(systemScheme === 'light' ? 'light' : 'dark');
   const [noSpoiler, setNoSpoiler] = useState(false);
+  const [ready, setReady]         = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem(THEME_KEY).then(val => {
-      if (val === 'light' || val === 'dark') setMode(val);
-    });
-    AsyncStorage.getItem(NO_SPOILER_KEY).then(val => {
-      setNoSpoiler(val === '1');
-    });
+    void Promise.allSettled([
+      AsyncStorage.getItem(THEME_KEY).then(val => {
+        if (val === 'light' || val === 'dark') setMode(val);
+      }),
+      AsyncStorage.getItem(NO_SPOILER_KEY).then(val => {
+        setNoSpoiler(val === '1');
+      }),
+    ]).then(() => setReady(true));
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -89,8 +95,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  // Memoized: the provider sits at the root, and a new object on every root
+  // render would re-render every screen that reads the theme.
+  const value = useMemo(
+    () => ({ mode, colors: mode === 'dark' ? darkColors : lightColors, toggleTheme, noSpoiler, toggleNoSpoiler, ready }),
+    [mode, toggleTheme, noSpoiler, toggleNoSpoiler, ready],
+  );
+
   return (
-    <ThemeContext.Provider value={{ mode, colors: mode === 'dark' ? darkColors : lightColors, toggleTheme, noSpoiler, toggleNoSpoiler }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

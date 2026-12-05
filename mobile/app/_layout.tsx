@@ -24,6 +24,8 @@ import { triggerStop } from '../alarmSoundHandler';
 import { useColorScheme } from '../hooks/use-color-scheme';
 import { PermissionsOnboarding } from '../components/permissions-onboarding';
 import { ErrorBoundary } from '../components/error-boundary';
+import { ThemeProvider as AppThemeProvider, useTheme } from '../context/ThemeContext';
+import { LanguageProvider, useLanguage } from '../context/LanguageContext';
 import { initTelemetry, signal, signalSessionEnd } from '../utils/telemetry';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -42,8 +44,25 @@ export const unstable_settings = {
 
 const ONBOARDING_KEY = 'nba_onboarding_done';
 
+// The app's theme and language live at the root, so everything (the tabs,
+// the permissions screen, the status bar) reads the same choice, and the
+// splash stays up until the saved choices are known.
 export default function RootLayout() {
+  return (
+    <ErrorBoundary>
+      <AppThemeProvider>
+        <LanguageProvider>
+          <RootLayoutInner />
+        </LanguageProvider>
+      </AppThemeProvider>
+    </ErrorBoundary>
+  );
+}
+
+function RootLayoutInner() {
   const colorScheme     = useColorScheme();
+  const { ready: themeReady } = useTheme();
+  const { ready: langReady }  = useLanguage();
   const [confetti, setConfetti] = useState(false);
   const confettiTimer   = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -64,10 +83,12 @@ export default function RootLayout() {
     confettiTimer.current = setTimeout(() => setConfetti(false), 3500);
   }, []);
 
-  // Reveal UI once fonts are ready
+  // Reveal the UI once the fonts and the saved theme and language are ready,
+  // so the first frame is already in the right colours and language.
+  const appReady = fontsLoaded && themeReady && langReady;
   useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
-  }, [fontsLoaded]);
+    if (appReady) SplashScreen.hideAsync().catch(() => {});
+  }, [appReady]);
 
   // Init TelemetryDeck + fire App.Launched on cold start
   useEffect(() => {
@@ -176,7 +197,7 @@ export default function RootLayout() {
   }, [fireConfetti]);
 
   // All hooks above — safe to return early now
-  if (!fontsLoaded) return null;
+  if (!appReady) return null;
 
   const handleOnboardingDone = async () => {
     signal('Onboarding.Finished');
@@ -185,7 +206,6 @@ export default function RootLayout() {
   };
 
   return (
-    <ErrorBoundary>
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <PermissionsOnboarding visible={showOnboarding} onDone={handleOnboardingDone} />
       <Stack>
@@ -208,6 +228,5 @@ export default function RootLayout() {
         </View>
       )}
     </ThemeProvider>
-    </ErrorBoundary>
   );
 }

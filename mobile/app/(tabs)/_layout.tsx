@@ -19,8 +19,8 @@ import type { SharedValue } from 'react-native-reanimated';
 export const unstable_settings = { initialRouteName: 'feed' };
 
 import { ErrorBoundary } from '../../components/error-boundary';
-import { ThemeProvider, useTheme } from '../../context/ThemeContext';
-import { LanguageProvider, useLanguage } from '../../context/LanguageContext';
+import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { DrawerProvider } from '../../components/drawer-menu';
 import { WelcomeGuide } from '../../components/welcome-guide';
 
@@ -270,12 +270,9 @@ function TabLayoutInner() {
 
 export default function TabLayout() {
   return (
+    // The theme and language providers are in the root layout.
     <ErrorBoundary>
-      <ThemeProvider>
-        <LanguageProvider>
-          <TabLayoutInner />
-        </LanguageProvider>
-      </ThemeProvider>
+      <TabLayoutInner />
     </ErrorBoundary>
   );
 }
