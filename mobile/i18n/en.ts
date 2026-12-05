@@ -447,4 +447,12 @@ export const en = {
   'hist.marathonShootoutSub':'Penalty shootout with 10+ kicks',
   'hist.shootoutDecided':   'Decided on Penalties',
   'hist.shootoutDecidedSub':'Match goes to a shootout',
+
+  // ── UX polish ──────────────────────────────────────────────────────────
+  // Crash screen
+  'ux.crash.title':  'Something went wrong',
+  'ux.crash.body':   'The app hit a problem. Your alarms are saved on the server and keep working.',
+  'ux.crash.retry':  'Try again',
+  'ux.crash.copy':   'Copy details',
+  'ux.crash.copied': 'Copied',
 };

@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
+import { THEME_KEY } from '../constants/storage-keys';
 
 export type ThemeMode = 'dark' | 'light';
 
-const THEME_KEY      = 'nba_alarm_theme';
 const NO_SPOILER_KEY = 'nba_no_spoiler';
 
 export const darkColors = {

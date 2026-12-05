@@ -2,16 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { en } from '../i18n/en';
 import { he } from '../i18n/he';
+import { LANG_KEY } from '../constants/storage-keys';
 
 export type Lang = 'en' | 'he';
-
-const LANG_KEY = 'nba_alarm_lang';
 
 const TRANSLATIONS = { en, he } as const;
 
 export type TFunc = (key: string, ...args: (string | number)[]) => string;
 
-function makeT(lang: Lang): TFunc {
+export function makeT(lang: Lang): TFunc {
   return (key: string, ...args: (string | number)[]): string => {
     let str: string =
       (TRANSLATIONS[lang] as Record<string, string>)[key] ??

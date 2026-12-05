@@ -447,4 +447,12 @@ export const he = {
   'hist.marathonShootoutSub':'בעיטות פנדל עם 10+ בעיטות',
   'hist.shootoutDecided':   'הוכרע בפנדלים',
   'hist.shootoutDecidedSub':'המשחק הוכרע בסדרת פנדלים',
+
+  // ── UX polish ──────────────────────────────────────────────────────────
+  // Crash screen
+  'ux.crash.title':  'משהו השתבש',
+  'ux.crash.body':   'האפליקציה נתקלה בתקלה. ההתראות שלך שמורות בשרת וממשיכות לעבוד.',
+  'ux.crash.retry':  'נסה שוב',
+  'ux.crash.copy':   'העתק פרטים',
+  'ux.crash.copied': 'הועתק',
 };
