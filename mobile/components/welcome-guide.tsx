@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
@@ -11,18 +11,23 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLanguage, type TFunc } from '../context/LanguageContext';
+import { useTheme, type AppColors } from '../context/ThemeContext';
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
 
-const C = {
-  bg:      '#0B1623',
-  card:    '#0d1f35',
-  border:  '#1a3451',
-  text:    '#e6edf3',
-  muted:   '#6b8aad',
-  orange:  '#FF6B00',
-  gold:    '#f0a500',
-};
+// Follows the app's theme (it was always dark, also in light mode).
+function makePalette(c: AppColors) {
+  return {
+    bg:      c.bg,
+    card:    c.card,
+    border:  c.border,
+    text:    c.textPrimary,
+    muted:   c.textMuted,
+    orange:  c.orange,
+    gold:    c.gold,
+  };
+}
+type Palette = ReturnType<typeof makePalette>;
 
 // ─── Slide definitions ────────────────────────────────────────────────────────
 
@@ -36,7 +41,7 @@ interface Slide {
   where?:   string;
 }
 
-function makeSlides(t: TFunc): Slide[] {
+function makeSlides(t: TFunc, C: Palette): Slide[] {
   return [
     {
       // 1 — What the app is
@@ -112,7 +117,10 @@ interface Props {
 
 export function WelcomeGuide({ visible, onClose, closeLabel }: Props) {
   const { t } = useLanguage();
-  const slides = makeSlides(t);
+  const { colors } = useTheme();
+  const C      = useMemo(() => makePalette(colors), [colors]);
+  const styles = useMemo(() => makeStyles(C), [C]);
+  const slides = makeSlides(t, C);
   const [index, setIndex] = useState(0);
   const fade              = useRef(new Animated.Value(1)).current;
 
@@ -233,118 +241,120 @@ export function WelcomeGuide({ visible, onClose, closeLabel }: Props) {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1, backgroundColor: C.bg,
-    paddingHorizontal: 28,
-    direction: 'ltr',
-  },
+function makeStyles(C: Palette) {
+  return StyleSheet.create({
+    container: {
+      flex: 1, backgroundColor: C.bg,
+      paddingHorizontal: 28,
+      direction: 'ltr',
+    },
 
-  topBar: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingTop: 8, paddingBottom: 4,
-    minHeight: 44,
-  },
-  skipText: {
-    color: C.muted, fontSize: 14, fontWeight: '600',
-  },
+    topBar: {
+      flexDirection: 'row', alignItems: 'center',
+      paddingTop: 8, paddingBottom: 4,
+      minHeight: 44,
+    },
+    skipText: {
+      color: C.muted, fontSize: 14, fontWeight: '600',
+    },
 
-  // ── Slide ──────────────────────────────────────────────────────────
-  slideWrap: {
-    flex: 1,
-    paddingBottom: 24,
-  },
-  slideScroll: {
-    alignItems: 'center', justifyContent: 'center',
-    flexGrow: 1, paddingBottom: 8,
-  },
+    // ── Slide ──────────────────────────────────────────────────────────
+    slideWrap: {
+      flex: 1,
+      paddingBottom: 24,
+    },
+    slideScroll: {
+      alignItems: 'center', justifyContent: 'center',
+      flexGrow: 1, paddingBottom: 8,
+    },
 
-  iconCircle: {
-    width: 108, height: 108, borderRadius: 54,
-    alignItems: 'center', justifyContent: 'center',
-    marginBottom: 32,
-    borderWidth: 1.5, borderColor: 'rgba(255,107,0,0.2)',
-  },
+    iconCircle: {
+      width: 108, height: 108, borderRadius: 54,
+      alignItems: 'center', justifyContent: 'center',
+      marginBottom: 32,
+      borderWidth: 1.5, borderColor: 'rgba(255,107,0,0.2)',
+    },
 
-  slideTitle: {
-    fontSize: 28, fontWeight: '900', color: C.text,
-    textAlign: 'center', letterSpacing: 0.3,
-    marginBottom: 16,
-  },
-  slideBody: {
-    fontSize: 15, color: C.muted, textAlign: 'center',
-    lineHeight: 24, marginBottom: 28,
-  },
+    slideTitle: {
+      fontSize: 28, fontWeight: '900', color: C.text,
+      textAlign: 'center', letterSpacing: 0.3,
+      marginBottom: 16,
+    },
+    slideBody: {
+      fontSize: 15, color: C.muted, textAlign: 'center',
+      lineHeight: 24, marginBottom: 28,
+    },
 
-  whereTag: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: C.card,
-    borderRadius: 20, borderWidth: 1, borderColor: C.border,
-    paddingHorizontal: 14, paddingVertical: 7,
-  },
-  whereText: {
-    fontSize: 12, color: C.muted, fontWeight: '700', letterSpacing: 0.5,
-  },
+    whereTag: {
+      flexDirection: 'row', alignItems: 'center',
+      backgroundColor: C.card,
+      borderRadius: 20, borderWidth: 1, borderColor: C.border,
+      paddingHorizontal: 14, paddingVertical: 7,
+    },
+    whereText: {
+      fontSize: 12, color: C.muted, fontWeight: '700', letterSpacing: 0.5,
+    },
 
-  // ── Dots ───────────────────────────────────────────────────────────
-  dots: {
-    flexDirection: 'row', justifyContent: 'center',
-    gap: 8, marginBottom: 24,
-  },
-  dot: {
-    width: 7, height: 7, borderRadius: 3.5,
-    backgroundColor: C.border,
-  },
-  dotActive: {
-    width: 22, borderRadius: 4,
-    backgroundColor: C.orange,
-  },
+    // ── Dots ───────────────────────────────────────────────────────────
+    dots: {
+      flexDirection: 'row', justifyContent: 'center',
+      gap: 8, marginBottom: 24,
+    },
+    dot: {
+      width: 7, height: 7, borderRadius: 3.5,
+      backgroundColor: C.border,
+    },
+    dotActive: {
+      width: 22, borderRadius: 4,
+      backgroundColor: C.orange,
+    },
 
-  // ── Nav ────────────────────────────────────────────────────────────
-  navRow: {
-    flexDirection: 'row', gap: 12,
-    marginBottom: 12,
-  },
-  navBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'center', gap: 8,
-    paddingVertical: 15, borderRadius: 14,
-  },
-  navBtnHidden: { opacity: 0 },
+    // ── Nav ────────────────────────────────────────────────────────────
+    navRow: {
+      flexDirection: 'row', gap: 12,
+      marginBottom: 12,
+    },
+    navBtn: {
+      flex: 1, flexDirection: 'row', alignItems: 'center',
+      justifyContent: 'center', gap: 8,
+      paddingVertical: 15, borderRadius: 14,
+    },
+    navBtnHidden: { opacity: 0 },
 
-  navBtnSecondary: {
-    backgroundColor: C.card,
-    borderWidth: 1, borderColor: C.border,
-  },
-  navBtnSecondaryText: {
-    color: C.muted, fontWeight: '700', fontSize: 15,
-  },
+    navBtnSecondary: {
+      backgroundColor: C.card,
+      borderWidth: 1, borderColor: C.border,
+    },
+    navBtnSecondaryText: {
+      color: C.muted, fontWeight: '700', fontSize: 15,
+    },
 
-  navBtnPrimary: {
-    backgroundColor: C.orange,
-  },
-  navBtnPrimaryText: {
-    color: '#fff', fontWeight: '800', fontSize: 15,
-  },
+    navBtnPrimary: {
+      backgroundColor: C.orange,
+    },
+    navBtnPrimaryText: {
+      color: '#fff', fontWeight: '800', fontSize: 15,
+    },
 
-  // ── Bullet list ────────────────────────────────────────────────────
-  bulletList: {
-    width: '100%', gap: 12, marginBottom: 20,
-  },
-  bulletRow: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 10,
-  },
-  bulletDot: {
-    width: 6, height: 6, borderRadius: 3,
-    backgroundColor: C.orange, marginTop: 7, flexShrink: 0,
-  },
-  bulletText: {
-    flex: 1, fontSize: 13, color: C.muted, lineHeight: 20,
-  },
+    // ── Bullet list ────────────────────────────────────────────────────
+    bulletList: {
+      width: '100%', gap: 12, marginBottom: 20,
+    },
+    bulletRow: {
+      flexDirection: 'row', alignItems: 'flex-start', gap: 10,
+    },
+    bulletDot: {
+      width: 6, height: 6, borderRadius: 3,
+      backgroundColor: C.orange, marginTop: 7, flexShrink: 0,
+    },
+    bulletText: {
+      flex: 1, fontSize: 13, color: C.muted, lineHeight: 20,
+    },
 
-  counter: {
-    textAlign: 'center', color: C.border,
-    fontSize: 12, fontWeight: '700',
-    marginBottom: 8,
-  },
-});
+    counter: {
+      textAlign: 'center', color: C.border,
+      fontSize: 12, fontWeight: '700',
+      marginBottom: 8,
+    },
+  });
+}
