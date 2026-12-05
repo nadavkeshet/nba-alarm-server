@@ -246,9 +246,8 @@ function TabLayoutInner() {
             animation: 'timing',
             config: { duration: TAB_SWITCH_MS, easing: RNEasing.out(RNEasing.cubic) },
           },
-          // The app's own background behind the fading screens. The navigation
-          // theme follows the phone's setting, which can differ from the app's
-          // theme, and would flash through mid-fade.
+          // The app's own background behind the fading screens, so nothing
+          // else can show through mid-fade.
           sceneStyle: { backgroundColor: colors.bg },
           tabBarStyle: { backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0, shadowOpacity: 0 },
         }}

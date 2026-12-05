@@ -3,6 +3,7 @@ import notifee, { EventType } from '@notifee/react-native';
 import messaging from '@react-native-firebase/messaging';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ALARM_SOUND_KEY, CONFETTI_PENDING_KEY, FCM_TOKEN_KEY } from '../constants/storage-keys';
 import * as Updates from 'expo-updates';
@@ -15,13 +16,12 @@ import {
   Inter_700Bold,
   Inter_800ExtraBold,
 } from '@expo-google-fonts/inter';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, I18nManager, NativeModules, Platform, StyleSheet, View } from 'react-native';
 import { apiGet, apiPostJson } from '../services/api';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import 'react-native-reanimated';
 import { triggerStop } from '../alarmSoundHandler';
-import { useColorScheme } from '../hooks/use-color-scheme';
 import { PermissionsOnboarding } from '../components/permissions-onboarding';
 import { ErrorBoundary } from '../components/error-boundary';
 import { ThemeProvider as AppThemeProvider, useTheme } from '../context/ThemeContext';
@@ -60,8 +60,7 @@ export default function RootLayout() {
 }
 
 function RootLayoutInner() {
-  const colorScheme     = useColorScheme();
-  const { ready: themeReady } = useTheme();
+  const { mode, colors, ready: themeReady } = useTheme();
   const { ready: langReady }  = useLanguage();
   const [confetti, setConfetti] = useState(false);
   const confettiTimer   = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -82,6 +81,18 @@ function RootLayoutInner() {
     setConfetti(true);
     confettiTimer.current = setTimeout(() => setConfetti(false), 3500);
   }, []);
+
+  // Status bar, navigation and window colours follow the app's own theme
+  // (Settings), not the phone's. Dialogs copy the status bar style from the
+  // screen, so a phone in light mode with the app in dark mode showed dark
+  // icons on a dark background.
+  const navTheme = useMemo(() => {
+    const base = mode === 'dark' ? DarkTheme : DefaultTheme;
+    return { ...base, colors: { ...base.colors, background: colors.bg } };
+  }, [mode, colors.bg]);
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(colors.bg).catch(() => {});
+  }, [colors.bg]);
 
   // Reveal the UI once the fonts and the saved theme and language are ready,
   // so the first frame is already in the right colours and language.
@@ -206,13 +217,13 @@ function RootLayoutInner() {
   };
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={navTheme}>
       <PermissionsOnboarding visible={showOnboarding} onDone={handleOnboardingDone} />
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
       </Stack>
-      <StatusBar style="auto" />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
 
       {/* Confetti overlay — rendered above all tabs, pointer-events none so it doesn't block UI */}
       {confetti && (
