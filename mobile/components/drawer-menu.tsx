@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import {
   Animated,
+  BackHandler,
   Dimensions,
   Modal,
   Text,
@@ -94,6 +95,10 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
   const translateX = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const opacity    = useRef(new Animated.Value(0)).current;
 
+  // Stay mounted while the close animation plays; unmount when it ends.
+  const [mounted, setMounted] = useState(false);
+  if (isOpen && !mounted) setMounted(true);
+
   useEffect(() => {
     if (isOpen) {
       Animated.parallel([
@@ -121,11 +126,24 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
           duration: 200,
           useNativeDriver: true,
         }),
-      ]).start();
+      ]).start(({ finished }) => {
+        // Not finished means it was reopened mid-close: keep it mounted.
+        if (finished) setMounted(false);
+      });
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  // Android Back closes the drawer instead of leaving the screen or the app.
+  useEffect(() => {
+    if (!isOpen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [isOpen, onClose]);
+
+  if (!isOpen && !mounted) return null;
 
   const ITEMS: Array<{ icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }> = [
     { icon: 'home-outline',          label: t('drawer.home'),          onPress: onNavigateFeed  },
@@ -134,7 +152,8 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
   ];
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    // While closing, touches go through to the screen underneath.
+    <View style={StyleSheet.absoluteFill} pointerEvents={isOpen ? 'box-none' : 'none'}>
       {/* Scrim */}
       <TouchableWithoutFeedback onPress={onClose}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity }]} />
