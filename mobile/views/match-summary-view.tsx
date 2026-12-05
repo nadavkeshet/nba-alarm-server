@@ -59,6 +59,20 @@ function detailFresh(id: string, live: boolean): SoccerMatchDetail | null {
   return e.data;
 }
 
+/** Loads a finished match's detail into memory before the user taps it (a first
+ *  open makes the server fetch several sources). Memory only: the sheet already
+ *  persists what the user actually opens. */
+export async function prefetchMatchDetail(id: string): Promise<void> {
+  if (_detailCache.has(id)) return;
+  try {
+    if (await AsyncStorage.getItem(_DETAIL_STORE(id))) return; // the sheet reads it from there
+  } catch {
+    // Storage unreadable: fall through and fetch.
+  }
+  const d = await getMatchDetail(id);
+  _detailCache.set(id, { data: d, ts: Date.now() });
+}
+
 async function fetchAndCacheLineups(id: string, live: boolean): Promise<MatchLineups | null> {
   const cached = _lineupsCache.get(id);
   if (cached && Date.now() - cached.ts < LINEUPS_TTL) return cached.data;
