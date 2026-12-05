@@ -130,7 +130,13 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
   );
 
   return (
-    <Modal visible={visible} animationType="fade" statusBarTranslucent>
+    <Modal
+      visible={visible}
+      animationType="fade"
+      statusBarTranslucent
+      // Android Back does what the bottom button does (no step is required).
+      onRequestClose={onDone}
+    >
       <SafeAreaView style={styles.container}>
 
         {/* Header */}

@@ -915,7 +915,13 @@ function SearchFollowsModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      // Android Back leaves a team's preview first, like its back arrow.
+      onRequestClose={() => (previewTeam ? setPreviewTeam(null) : onClose())}
+    >
       <View style={[searchStyles.container, { backgroundColor: colors.bg }]}>
 
         {/* ── Team preview panel ── */}

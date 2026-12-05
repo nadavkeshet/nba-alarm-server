@@ -1533,7 +1533,12 @@ export default function FavoritesScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           ADD TEAM MODAL
       ═══════════════════════════════════════════════════════════════ */}
-      <Modal visible={teamModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={teamModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => (pickedTeam ? setPickedTeam(null) : closeTeamModal())}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
@@ -1707,7 +1712,16 @@ export default function FavoritesScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           ADD PLAYER MODAL
       ═══════════════════════════════════════════════════════════════ */}
-      <Modal visible={playerModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={playerModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => {
+          if (pickedPlayer) setPickedPlayer(null);
+          else if (pickedTeamForPlayer) setPickedTeamForPlayer(null);
+          else closePlayerModal();
+        }}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
@@ -1988,7 +2002,12 @@ export default function FavoritesScreen() {
       </Modal>
 
       {/* ── Add League Monitor Modal ──────────────────────────────────── */}
-      <Modal visible={leaguePickerVisible} animationType="slide" transparent>
+      <Modal
+        visible={leaguePickerVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setLeaguePickerVisible(false)}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
@@ -2032,7 +2051,12 @@ export default function FavoritesScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           ADD SOCCER TEAM MODAL
       ═══════════════════════════════════════════════════════════════ */}
-      <Modal visible={soccerTeamModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={soccerTeamModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => (pickedSoccerTeam ? setPickedSoccerTeam(null) : closeSoccerTeamModal())}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
@@ -2233,7 +2257,16 @@ export default function FavoritesScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           ADD SOCCER PLAYER MODAL
       ═══════════════════════════════════════════════════════════════ */}
-      <Modal visible={soccerPlayerModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={soccerPlayerModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => {
+          if (pickedSoccerPlayer) setPickedSoccerPlayer(null);
+          else if (pickedWcTeam) setPickedWcTeam(null);
+          else closeSoccerPlayerModal();
+        }}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
 

@@ -133,7 +133,13 @@ export function WelcomeGuide({ visible, onClose, closeLabel }: Props) {
   const isFirst    = index === 0;
 
   return (
-    <Modal visible={visible} animationType="fade" statusBarTranslucent>
+    <Modal
+      visible={visible}
+      animationType="fade"
+      statusBarTranslucent
+      // Android Back steps to the previous slide, and closes from the first.
+      onRequestClose={() => (isFirst ? handleClose() : goTo(index - 1))}
+    >
       <SafeAreaView style={styles.container}>
 
         {/* ── Skip (top right, only on non-last slides) ──────────────── */}

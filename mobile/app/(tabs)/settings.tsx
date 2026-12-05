@@ -10,6 +10,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import {
   Clipboard,
   Linking,
+  Modal,
   NativeModules,
   ScrollView,
   StyleSheet,
@@ -54,6 +55,7 @@ export default function SettingsScreen() {
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   const showInfo = (title: string, message: string) => setInfoModal({ visible: true, title, message });
+  const hideInfo = () => setInfoModal(prev => ({ ...prev, visible: false }));
 
   const flashSaved = useCallback((id: string) => {
     setSavedId(id);
@@ -297,20 +299,24 @@ export default function SettingsScreen() {
       />
 
       {/* ── Info Modal ───────────────────────────────────────────── */}
-      {infoModal.visible && (
-        <View style={styles.infoOverlay} pointerEvents="box-none">
+      {/* A real Modal, so Android Back closes it */}
+      <Modal
+        visible={infoModal.visible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={hideInfo}
+      >
+        <View style={styles.infoOverlay}>
           <View style={styles.infoBox}>
             <Text style={styles.infoTitle}>{infoModal.title}</Text>
             <Text style={styles.infoMessage}>{infoModal.message}</Text>
-            <TouchableOpacity
-              style={styles.infoOkBtn}
-              onPress={() => setInfoModal(prev => ({ ...prev, visible: false }))}
-            >
+            <TouchableOpacity style={styles.infoOkBtn} onPress={hideInfo}>
               <Text style={styles.infoOkText}>OK</Text>
             </TouchableOpacity>
           </View>
         </View>
-      )}
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -423,7 +429,7 @@ function makeStyles(C: AppColors) {
     },
 
     // Info modal
-    infoOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 32 },
+    infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 32 },
     infoBox:     { width: '100%', backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.border, padding: 28, alignItems: 'center' },
     infoTitle:   { fontSize: 20, fontWeight: '900', color: C.textPrimary, letterSpacing: 0.5, marginBottom: 10 },
     infoMessage: { fontSize: 14, color: C.textMuted, textAlign: 'center', lineHeight: 20, marginBottom: 28 },
