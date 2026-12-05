@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clipboard, ScrollView, Text, TouchableOpacity } from 'react-native'; // eslint-disable-line deprecation/deprecation
+import { Clipboard, ScrollView, Text, TouchableOpacity } from 'react-native';
 
 interface State { error: Error | null }
 

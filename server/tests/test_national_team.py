@@ -49,7 +49,7 @@ def test_falls_back_to_dynamic_index(monkeypatch):
 
 def test_unknown_nationality_returns_none(monkeypatch):
     monkeypatch.setattr(nt, "_OVERRIDE_PATH", nt._OVERRIDE_PATH.parent / "does-not-exist.json")
-    monkeypatch.setattr(nt, "_dynamic_index", lambda: {})
+    monkeypatch.setattr(nt, "_dynamic_index", dict)
     nt._reset_caches_for_tests()
     assert nt.national_team_id("Atlantis") is None
     assert nt.national_team_id(None) is None

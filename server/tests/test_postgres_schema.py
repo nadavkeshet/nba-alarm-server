@@ -64,8 +64,9 @@ def _boot(db_url: str) -> str:
     with DATABASE_URL set, importing main and running _init_db."""
     env = {k: v for k, v in os.environ.items() if k != "FIREBASE_SERVICE_ACCOUNT_JSON"}
     env["DATABASE_URL"] = db_url
-    script = ("import main\n"
-              "print('DRIVER', main.engine.dialect.driver)\n"
+    script = ("import db\n"
+              "import main\n"
+              "print('DRIVER', db.engine.dialect.driver)\n"
               "main._init_db()\n"
               "print('INIT_DONE')\n")
     proc = subprocess.run([sys.executable, "-W", "ignore", "-c", script],
@@ -78,7 +79,7 @@ def _boot(db_url: str) -> str:
 
 
 def _missing_model_columns(db_url: str) -> list[str]:
-    import main
+    import db
     from sqlalchemy import create_engine, inspect
 
     engine = create_engine(_sqlalchemy_url(db_url))
@@ -86,7 +87,7 @@ def _missing_model_columns(db_url: str) -> list[str]:
         insp = inspect(engine)
         live_tables = set(insp.get_table_names())
         missing = []
-        for table in main._Base.metadata.sorted_tables:
+        for table in db._Base.metadata.sorted_tables:
             if table.name not in live_tables:
                 missing.append(f"table {table.name}")
                 continue
@@ -154,11 +155,12 @@ def test_soccer_alarm_json_config_round_trips_through_the_api(fresh_db, monkeypa
     from fastapi.testclient import TestClient
     from sqlalchemy import create_engine
 
+    import db
     import main
 
     _boot(fresh_db)
     engine = create_engine(_sqlalchemy_url(fresh_db))
-    monkeypatch.setattr(main, "engine", engine)
+    monkeypatch.setattr(db, "engine", engine)
     client = TestClient(main.app)
 
     config = {"max_diff": 2, "last_minutes": 20}

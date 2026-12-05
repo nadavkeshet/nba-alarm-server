@@ -1,7 +1,7 @@
 """Drama Engine calibration tests.
 
 These tests pin the *behavior* of `compute_drama` to the design intent
-described in clutch-alarm-v3-soccer-redesign.md and the user's framing:
+described in docs/clutch-alarm-v3-soccer-redesign.md and the user's framing:
 
     "1-0 with the leading team dominating: not worth waking up.
      1-0 with the trailing team dominating: worth!"

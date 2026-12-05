@@ -22,19 +22,6 @@ def test_basketball_detail_maps_season_avg():
     assert out["photo"].endswith("/basketball/img/player/521/")
 
 
-def test_basketball_games_maps_rows_and_caps_limit():
-    raw = {"results": [
-        {"event_date": "2026-05-10T00:30:00+00:00", "opponent": "OKC", "is_home": True,
-         "minutes": 3.6, "points": 2, "rebounds": 0, "assists": 0, "rating": None},
-        {"event_date": "2026-05-08T01:30:00+00:00", "opponent": "OKC", "is_home": False,
-         "minutes": 2.2, "points": 0, "rebounds": 0, "assists": 1, "rating": None},
-    ]}
-    out = ps.normalize_basketball_games(raw, limit=1)
-    assert len(out) == 1
-    assert out[0] == {"date": "2026-05-10T00:30:00+00:00", "opponent": "OKC",
-                      "is_home": True, "min": 3.6, "pts": 2, "reb": 0, "ast": 0, "rating": None}
-
-
 def test_soccer_detail_uses_latest_career_season():
     detail = {"id": 9063, "name": "Lionel Messi", "position": "F",
               "jersey_number": 10, "nationality": "Argentina"}

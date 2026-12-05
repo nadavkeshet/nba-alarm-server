@@ -1,182 +1,74 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect } from '@react-navigation/native';
 import messaging from '@react-native-firebase/messaging';
-import notifee, { AndroidImportance, AndroidVisibility } from '@notifee/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Image } from 'expo-image';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTheme, type AppColors } from '../../context/ThemeContext';
+import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-keys';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
-  Animated,
   ActivityIndicator,
   FlatList,
   Modal,
-  NativeModules,
   ScrollView,
-  StyleSheet,
+  SectionList,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import Slider from '@react-native-community/slider';
 import { BasketballToggle } from '../../components/basketball-toggle';
-import { TeamBadge } from '../../components/TeamBadge';
-import { SERVER_URL } from '../../config';
+import { apiDelete, apiGet, apiPostJson } from '../../services/api';
 import { teamFullToHe } from '../../utils/teamNames';
 import { signal } from '../../utils/telemetry';
 import {
-  getFavorites,
-  upsertFavTeam,
-  deleteFavTeam as deleteSoccerFavTeam,
-  upsertFavPlayer,
-  deleteFavPlayer as deleteSoccerFavPlayer,
+  type SearchPlayer,
+  type SearchTeam,
+  type SquadPlayer,
   deleteFavCompetition,
-  upsertFavCompetition,
-  searchAll,
+  deleteFavPlayer as deleteSoccerFavPlayer,
+  deleteFavTeam as deleteSoccerFavTeam,
+  getFavorites,
   getStandings,
+  getTeamSquad,
+  searchAll,
+  upsertFavCompetition,
+  upsertFavPlayer,
+  upsertFavTeam,
+  upsertSoccerHistoric,
 } from '../../services/soccer-service';
 import { followTeam, unfollowTeam } from '../../services/follow-service';
-import type { SoccerFavoritesResponse, SoccerFavTeam, SoccerFavPlayer, SoccerFavCompetition } from '../../types/soccer';
-import type { SearchTeam, SearchPlayer } from '../../services/soccer-service';
+import {
+  SOCCER_HISTORIC_GROUPS,
+  type SoccerFavPlayer,
+  type SoccerFavTeam,
+  type SoccerFavoritesResponse,
+  type SoccerFollowConfig,
+  type SoccerHistoricCategoryKey,
+  type SoccerHistoricPref,
+} from '../../types/soccer';
+import { defaultFollowConfig, parseServerConfig } from '../../utils/followConfig';
 import { LeagueCatalog } from '../../services/league-catalog';
+import { WC2026_SEARCH_TEAMS, WC2026_TEAMS, type WcTeam } from '../../data/wc2026-teams';
 import { HamburgerButton } from '../../components/drawer-menu';
-import { tabHeaderTitle } from '../../constants/tokens';
+import type {
+  AppSettings,
+  CachedPlayer,
+  CachedTeam,
+  FavTab,
+  FavTeam,
+  GlobalRadar,
+  HistoricalCats,
+  IoniconName,
+} from '../../components/favorites/types';
+import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SoccerTeamLogo } from '../../components/favorites/parts';
+import { SoccerCriteriaEditor } from '../../components/favorites/SoccerCriteriaEditor';
+import { makeStyles } from '../../components/favorites/styles';
+import { qLabel } from '../../utils/quarters';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface GlobalRadar      { enabled: boolean; max_diff: number; start_quarter: number; alert_type: string; leagues?: string[] }
-interface FavTeam          { team_id: string; team_name: string; league?: string; max_diff: number; start_quarter: number; alert_type: string; broadcast_only: boolean; notify_at_start?: boolean; paused?: boolean }
-interface FavPlayerEntry {
-  name:           string;
-  league?:        string;
-  total_pts:      number | null;
-  early_pts_q:    number | null;
-  early_pts:      number | null;
-  td_watch:       boolean;
-  alert_type:     string;
-  broadcast_only: boolean;
-  paused?:        boolean;
-}
-interface HistoricalCats   { scoring_40_half: boolean; threes_11: boolean; quad_double_threat: boolean }
-interface AppSettings {
-  GlobalGameRadar:  GlobalRadar;
-  FavoriteTeams:    FavTeam[];
-  FavoritePlayers:  Record<string, FavPlayerEntry>;
-  HistoricalMode:   { enabled: boolean; alert_type: string; categories: HistoricalCats };
-}
-interface CachedPlayer { id: string; name: string; jersey: string; position: string }
-interface CachedTeam   { id: string; name: string; abbreviation: string; logo: string | null; players: CachedPlayer[]; league?: string }
-
-const TEAMS_CACHE_KEY    = 'all_teams_cache_v1';
 const SETTINGS_CACHE_KEY = 'fav_settings_cache_v1';
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function qLabel(q: number | string | undefined | null): string {
-  return String(q) === '5' ? "Last 5'" : `Q${q ?? '?'}`;
-}
-
-const QRow = React.memo(function QRow({ value, onChange, quarters = ['1', '2', '3', '4', '5'], styles }: { value: string; onChange: (q: string) => void; quarters?: string[]; styles: any }) {
-  return (
-    <View style={styles.quarterRow}>
-      {quarters.map(q => (
-        <TouchableOpacity
-          key={q}
-          style={[styles.qBtn, value === q && styles.qBtnActive]}
-          onPress={() => onChange(q)}
-        >
-          <Text style={[styles.qBtnText, value === q && styles.qBtnTextActive]}>{q === '5' ? "Last 5'" : `Q${q}`}</Text>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
-});
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-type FavTab = 'basketball' | 'football' | 'radar' | 'historical';
-type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
-
-function SoccerTeamLogo({
-  teamId, teamIds, name, crestMap, logo, size = 32,
-}: {
-  teamId: string;
-  teamIds?: string[];
-  name: string;
-  crestMap: Map<string, string>;
-  logo?: string;
-  size?: number;
-}) {
-  const crest = logo ?? crestMap.get(teamId) ?? teamIds?.map(id => crestMap.get(id)).find(Boolean);
-  const initials = name
-    .split(/\s+/)
-    .filter(w => w.length > 0)
-    .slice(0, 2)
-    .map(w => w[0])
-    .join('')
-    .toUpperCase() || '?';
-  if (crest) {
-    return (
-      <Image
-        source={{ uri: crest }}
-        style={{ width: size, height: size, borderRadius: size / 6, marginRight: 0 }}
-        contentFit="contain"
-      />
-    );
-  }
-  return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#1a5c3a', alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontSize: size * 0.38, fontWeight: '800', letterSpacing: -0.3 }}>{initials}</Text>
-    </View>
-  );
-}
-
-function BballTeamLogo({ team, logoMap, size = 28 }: { team: CachedTeam | undefined | null; logoMap?: Record<string, string>; size?: number }) {
-  const uri = (logoMap && team?.abbreviation && logoMap[team.abbreviation]) || team?.logo || undefined;
-  return <TeamBadge abbreviation={team?.abbreviation ?? ''} size={size} uri={uri || undefined} />;
-}
-
-function LeagueBadge({ leagueId, size = 32 }: { leagueId: string; size?: number }) {
-  const info = LeagueCatalog.info(leagueId);
-  const label = info.label.split(' ').map(w => w[0]).join('').slice(0, 3).toUpperCase();
-  return (
-    <View style={{ width: size, height: size, borderRadius: 8, backgroundColor: info.color, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontSize: size * 0.32, fontWeight: '900', letterSpacing: -0.3 }}>{label}</Text>
-    </View>
-  );
-}
-
-// ─── FavPillButton ────────────────────────────────────────────────────────────
-
-function FavPillButton({ tab, selected, onPress, C, styles }: {
-  tab: { id: string; label: string; icon: IoniconName };
-  selected: boolean;
-  onPress: () => void;
-  C: ReturnType<typeof useTheme>['colors'];
-  styles: ReturnType<typeof makeStyles>;
-}) {
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const handlePress = () => {
-    scale.setValue(1.25);
-    Animated.spring(scale, { toValue: 1, tension: 200, friction: 5, useNativeDriver: true }).start();
-    onPress();
-  };
-
-  return (
-    <TouchableOpacity onPress={handlePress} activeOpacity={1}>
-      <Animated.View style={[styles.favTabPill, selected && styles.favTabPillActive, { transform: [{ scale }] }]}>
-        <Ionicons name={tab.icon} size={13} color={selected ? C.orange : C.textMuted} />
-        <Text style={[styles.favTabPillText, selected && styles.favTabPillTextActive]}>{tab.label}</Text>
-      </Animated.View>
-    </TouchableOpacity>
-  );
-}
 
 // ─── FavoritesScreen ──────────────────────────────────────────────────────────
 
@@ -189,14 +81,16 @@ export default function FavoritesScreen() {
   const [tokenLoaded, setTokenLoaded]   = useState(false);
   const [settings, setSettings]         = useState<AppSettings | null>(null);
   const [soccerFavs, setSoccerFavs]     = useState<SoccerFavoritesResponse | null>(null);
+  const [soccerHistoric, setSoccerHistoric] = useState<SoccerHistoricPref | null>(null);
   const [loading, setLoading]           = useState(false);
   const [radarRunning, setRadarRunning] = useState(false);
   const [saving, setSaving]             = useState(false);
   const [savedId, setSavedId]           = useState<string | null>(null);
   const [activeTab, setActiveTab]       = useState<FavTab>('basketball');
   const [leaguePickerVisible, setLeaguePickerVisible] = useState(false);
+  const [compEdits, setCompEdits] = useState<Record<string, { drama_threshold: number; alert_type: 'alarm' | 'silent' }>>({});
   const [soccerTeamEdits, setSoccerTeamEdits] = useState<Record<string, {
-    drama_threshold: number; alert_type: 'alarm' | 'silent'; paused: boolean; notify_at_kickoff: boolean;
+    config: SoccerFollowConfig; alert_type: 'alarm' | 'silent'; paused: boolean; notify_at_kickoff: boolean;
   }>>({});
   const [infoModal, setInfoModal] = useState<{ visible: boolean; title: string; message: string }>({ visible: false, title: '', message: '' });
 
@@ -214,16 +108,17 @@ export default function FavoritesScreen() {
   const [soccerTeamSearch, setSoccerTeamSearch]             = useState('');
   const [soccerTeamResults, setSoccerTeamResults]           = useState<SearchTeam[]>([]);
   const [soccerTeamSearching, setSoccerTeamSearching]       = useState(false);
-  const [newSoccerDramaThreshold, setNewSoccerDramaThreshold] = useState(7.0);
-  const [newSoccerAlertType, setNewSoccerAlertType]           = useState<'alarm' | 'silent'>('silent');
-  const [newSoccerNotifyKickoff, setNewSoccerNotifyKickoff]   = useState(false);
+  const [newSoccerConfig, setNewSoccerConfig]         = useState<SoccerFollowConfig>(defaultFollowConfig);
+  const [newSoccerAlertType, setNewSoccerAlertType]   = useState<'alarm' | 'silent'>('silent');
+  const [newSoccerNotifyKickoff, setNewSoccerNotifyKickoff] = useState(false);
 
   // Soccer player add modal
   const [soccerPlayerModalVisible, setSoccerPlayerModalVisible] = useState(false);
+  const [pickedWcTeam, setPickedWcTeam]                         = useState<WcTeam | null>(null);
+  const [wcSquadPlayers, setWcSquadPlayers]                     = useState<SquadPlayer[]>([]);
+  const [wcSquadLoading, setWcSquadLoading]                     = useState(false);
   const [pickedSoccerPlayer, setPickedSoccerPlayer]             = useState<SearchPlayer | null>(null);
   const [soccerPlayerSearch, setSoccerPlayerSearch]             = useState('');
-  const [soccerPlayerResults, setSoccerPlayerResults]           = useState<SearchPlayer[]>([]);
-  const [soccerPlayerSearching, setSoccerPlayerSearching]       = useState(false);
   const [newSoccerPlayerAlertType, setNewSoccerPlayerAlertType] = useState<'alarm' | 'silent'>('silent');
 
   const [leagueBrowseTeams, setLeagueBrowseTeams]   = useState<SearchTeam[]>([]);
@@ -294,22 +189,22 @@ export default function FavoritesScreen() {
 
   // ── Load basketball teams (with AsyncStorage cache for instant open) ──
   useEffect(() => {
-    AsyncStorage.getItem(TEAMS_CACHE_KEY)
+    AsyncStorage.getItem(ALL_TEAMS_CACHE_KEY)
       .then(raw => { if (raw) setAllTeams(JSON.parse(raw)); })
       .catch(() => {});
-    fetch(`${SERVER_URL}/all-teams-and-players`)
+    apiGet('/all-teams-and-players')
       .then(r => r.json())
       .then(resp => {
         const teams = resp.teams ?? [];
         setAllTeams(teams);
-        AsyncStorage.setItem(TEAMS_CACHE_KEY, JSON.stringify(teams)).catch(() => {});
+        AsyncStorage.setItem(ALL_TEAMS_CACHE_KEY, JSON.stringify(teams)).catch(() => {});
       })
       .catch(() => {});
   }, []);
 
   // ── Build soccer team cache + crest map + bb logo map from sports cache ─
   useEffect(() => {
-    AsyncStorage.getItem('sports_cache_v2').then(raw => {
+    AsyncStorage.getItem(SPORTS_CACHE_KEY).then(raw => {
       if (!raw) return;
       try {
         const cache = JSON.parse(raw);
@@ -347,7 +242,17 @@ export default function FavoritesScreen() {
   // ── Auto-fetch teams from standings when cache is empty for the selected league ─
   useEffect(() => {
     if (!soccerTeamModalVisible || pickedSoccerTeam) return;
-    if (soccerTeamSearch.length >= 2) return; // user is searching manually
+    if (soccerTeamSearch.length >= 2) return;
+    // World Cup: always use bundled static list (sports cache only has partial teams)
+    if (soccerPickerLeague === 'world_cup') {
+      setLeagueBrowseTeams(WC2026_SEARCH_TEAMS);
+      setTeamCrestMap(prev => {
+        const next = new Map(prev);
+        for (const t of WC2026_SEARCH_TEAMS) if (t.logo) next.set(t.id, t.logo);
+        return next;
+      });
+      return;
+    }
     const cached = soccerTeamCache.filter(tm => tm.league === soccerPickerLeague);
     if (cached.length > 0) { setLeagueBrowseTeams([]); return; }
     setLeagueBrowseLoading(true);
@@ -361,7 +266,6 @@ export default function FavoritesScreen() {
           sport: 'football' as const,
           league: soccerPickerLeague,
         }));
-        // Populate crest map so logos render immediately
         setTeamCrestMap(prev => {
           const next = new Map(prev);
           for (const row of standings.standings ?? []) {
@@ -389,24 +293,31 @@ export default function FavoritesScreen() {
     }, 300);
   }, [soccerTeamSearch]);
 
+  // Load squad when a WC team is picked in the player modal
   useEffect(() => {
-    if (soccerPlayerDebounceRef.current) clearTimeout(soccerPlayerDebounceRef.current);
-    if (soccerPlayerSearch.length < 2) { setSoccerPlayerResults([]); setSoccerPlayerSearching(false); return; }
-    setSoccerPlayerSearching(true);
-    soccerPlayerDebounceRef.current = setTimeout(async () => {
-      try {
-        const results = await searchAll(soccerPlayerSearch);
-        setSoccerPlayerResults(results.players.filter(p => p.sport === 'football'));
-      } catch {}
-      setSoccerPlayerSearching(false);
-    }, 300);
-  }, [soccerPlayerSearch]);
+    if (!pickedWcTeam || !soccerPlayerModalVisible) return;
+    let cancelled = false;
+    setWcSquadLoading(true);
+    setWcSquadPlayers([]);
+    getTeamSquad(pickedWcTeam.id)
+      .then(players => {
+        if (cancelled) return;
+        const order: Record<string, number> = { GK: 0, DF: 1, MF: 2, FW: 3 };
+        setWcSquadPlayers([...players].sort((a, b) =>
+          (order[a.position ?? ''] ?? 9) - (order[b.position ?? ''] ?? 9)
+        ));
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setWcSquadLoading(false); });
+    return () => { cancelled = true; };
+  }, [pickedWcTeam, soccerPlayerModalVisible]);
 
   // ── Load settings + radar on focus ───────────────────────────────────
   const settingsLoaded = useRef(false);
 
   const applySettingsData = useCallback((s: AppSettings, radarIsRunning: boolean) => {
     setSettings(s);
+    if (s.soccer_historic) setSoccerHistoric(s.soccer_historic);
     setRadarRunning(radarIsRunning);
     setRadarMaxDiff(String(s.GlobalGameRadar?.max_diff ?? 5));
     setRadarStartQ(String(s.GlobalGameRadar?.start_quarter ?? 4));
@@ -439,8 +350,8 @@ export default function FavoritesScreen() {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8_000);
       const [sRes, rRes] = await Promise.all([
-        fetch(`${SERVER_URL}/settings${tokenParam}`, { signal: ctrl.signal }),
-        fetch(`${SERVER_URL}/radar-status`, { signal: ctrl.signal }),
+        apiGet(`/settings${tokenParam}`, { signal: ctrl.signal }),
+        apiGet('/radar-status', { signal: ctrl.signal }),
       ]);
       clearTimeout(timer);
       const s: AppSettings = await sRes.json();
@@ -452,9 +363,9 @@ export default function FavoritesScreen() {
       if (userToken) {
         getFavorites(userToken).then(favs => {
           setSoccerFavs(favs);
-          const sEdits: Record<string, { drama_threshold: number; alert_type: 'alarm' | 'silent'; paused: boolean; notify_at_kickoff: boolean }> = {};
+          const sEdits: Record<string, { config: SoccerFollowConfig; alert_type: 'alarm' | 'silent'; paused: boolean; notify_at_kickoff: boolean }> = {};
           for (const tm of favs.teams) {
-            sEdits[tm.team_id] = { drama_threshold: tm.drama_threshold, alert_type: tm.alert_type, paused: tm.paused, notify_at_kickoff: tm.notify_at_kickoff ?? false };
+            sEdits[tm.team_id] = { config: parseServerConfig(tm), alert_type: tm.alert_type, paused: tm.paused, notify_at_kickoff: tm.notify_at_kickoff ?? false };
             // Sync each server-side soccer fav team to the local follow store so the
             // feed tab can filter matches for this team without a separate API call.
             followTeam({
@@ -465,6 +376,11 @@ export default function FavoritesScreen() {
             }).catch(() => {});
           }
           setSoccerTeamEdits(sEdits);
+          const cEdits: Record<string, { drama_threshold: number; alert_type: 'alarm' | 'silent' }> = {};
+          for (const c of favs.competitions) {
+            cEdits[c.competition_id] = { drama_threshold: c.drama_threshold, alert_type: c.alert_type ?? 'silent' };
+          }
+          setCompEdits(cEdits);
         }).catch(() => {});
       }
     } catch (e) {
@@ -495,15 +411,9 @@ export default function FavoritesScreen() {
     setSettings(s => s ? { ...s, GlobalGameRadar: next } : s);
     setSaving(true);
     try {
-      await fetch(`${SERVER_URL}/settings/global-radar`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...next, user_token: userToken }),
-      });
+      await apiPostJson('/settings/global-radar', { ...next, user_token: userToken });
       if (next.enabled && !radarRunning) {
-        await fetch(`${SERVER_URL}/start-radar`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ push_token: '', sound_channel: 'classic_alarm' }),
-        });
+        await apiPostJson('/start-radar', { push_token: '', sound_channel: 'classic_alarm' });
         setRadarRunning(true);
       }
       Haptics.selectionAsync();
@@ -518,10 +428,24 @@ export default function FavoritesScreen() {
     setSettings(s => s ? { ...s, HistoricalMode: next } : s);
     setSaving(true);
     try {
-      await fetch(`${SERVER_URL}/settings/historical`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...next, user_token: userToken }),
-      });
+      await apiPostJson('/settings/historical', { ...next, user_token: userToken });
+      Haptics.selectionAsync();
+    } finally { setSaving(false); }
+  };
+
+  const patchSoccerHistoric = async (patch: { enabled?: boolean; alert_type?: 'alarm' | 'silent'; categories?: Partial<Record<SoccerHistoricCategoryKey, boolean>> }) => {
+    if (!requireToken()) return;
+    const defaults: SoccerHistoricPref = { enabled: false, alert_type: 'silent', categories: {} as Record<SoccerHistoricCategoryKey, boolean> };
+    const cur  = soccerHistoric ?? defaults;
+    const next: SoccerHistoricPref = {
+      enabled:    patch.enabled    ?? cur.enabled,
+      alert_type: patch.alert_type ?? cur.alert_type,
+      categories: { ...cur.categories, ...patch.categories },
+    };
+    setSoccerHistoric(next);
+    setSaving(true);
+    try {
+      await upsertSoccerHistoric({ userToken, enabled: next.enabled, alertType: next.alert_type, categories: next.categories });
       Haptics.selectionAsync();
     } finally { setSaving(false); }
   };
@@ -531,10 +455,7 @@ export default function FavoritesScreen() {
     if (!requireToken()) return;
     setSaving(true);
     try {
-      const resp = await fetch(`${SERVER_URL}/settings/teams`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, user_token: userToken }),
-      });
+      const resp = await apiPostJson('/settings/teams', { ...payload, user_token: userToken });
       if (!resp.ok) {
         const msg = await resp.text().catch(() => '');
         showInfo('Save failed', msg || `Server error ${resp.status}`);
@@ -558,7 +479,7 @@ export default function FavoritesScreen() {
     if (!requireToken()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const q = `?user_token=${encodeURIComponent(userToken)}`;
-    await fetch(`${SERVER_URL}/settings/teams/${team_id}${q}`, { method: 'DELETE' });
+    await apiDelete(`/settings/teams/${team_id}${q}`);
     signal('Favorite.Team.Removed');
     setSettings(s => s ? { ...s, FavoriteTeams: s.FavoriteTeams.filter(ft => ft.team_id !== team_id) } : s);
     setTeamEdits(prev => { const n = { ...prev }; delete n[team_id]; return n; });
@@ -567,11 +488,7 @@ export default function FavoritesScreen() {
   const togglePauseTeam = async (team_id: string, currentPaused: boolean) => {
     if (!requireToken()) return;
     const next = !currentPaused;
-    await fetch(`${SERVER_URL}/settings/teams/${team_id}/pause`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_token: userToken, paused: next }),
-    });
+    await apiPostJson(`/settings/teams/${team_id}/pause`, { user_token: userToken, paused: next });
     signal('Favorites.Paused', { value: String(next) });
     setSettings(s => s ? {
       ...s,
@@ -582,11 +499,7 @@ export default function FavoritesScreen() {
   const pauseAllFavorites = async (paused: boolean) => {
     if (!requireToken()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    await fetch(`${SERVER_URL}/settings/favorites/pause-all`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_token: userToken, paused }),
-    });
+    await apiPostJson('/settings/favorites/pause-all', { user_token: userToken, paused });
     setSettings(s => s ? {
       ...s,
       FavoriteTeams:   s.FavoriteTeams.map(ft => ({ ...ft, paused })),
@@ -597,11 +510,7 @@ export default function FavoritesScreen() {
   const togglePausePlayer = async (player_id: string, currentPaused: boolean) => {
     if (!requireToken()) return;
     const next = !currentPaused;
-    await fetch(`${SERVER_URL}/settings/players/${player_id}/pause`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_token: userToken, paused: next }),
-    });
+    await apiPostJson(`/settings/players/${player_id}/pause`, { user_token: userToken, paused: next });
     signal('Favorites.Paused', { value: String(next) });
     setSettings(s => s ? {
       ...s,
@@ -666,10 +575,7 @@ export default function FavoritesScreen() {
     };
     setSaving(true);
     try {
-      const resp = await fetch(`${SERVER_URL}/settings/players`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const resp = await apiPostJson('/settings/players', payload);
       if (!resp.ok) {
         const msg = await resp.text().catch(() => '');
         showInfo('Save failed', msg || `Server error ${resp.status}`);
@@ -677,7 +583,7 @@ export default function FavoritesScreen() {
         return;
       }
       // Verify the write actually landed — server always returns 200 even on DB failure
-      const verifyResp = await fetch(`${SERVER_URL}/settings?user_token=${encodeURIComponent(userToken)}`);
+      const verifyResp = await apiGet(`/settings?user_token=${encodeURIComponent(userToken)}`);
       if (verifyResp.ok) {
         const verified = await verifyResp.json();
         if (!verified.FavoritePlayers?.[pickedPlayer.id]) {
@@ -740,10 +646,7 @@ export default function FavoritesScreen() {
     };
     setSaving(true);
     try {
-      await fetch(`${SERVER_URL}/settings/players`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      await apiPostJson('/settings/players', payload);
       setSettings(s => s ? {
         ...s,
         FavoritePlayers: {
@@ -766,16 +669,29 @@ export default function FavoritesScreen() {
   const removePlayer = async (player_id: string) => {
     if (!requireToken()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const q = `?user_token=${encodeURIComponent(userToken)}`;
-    await fetch(`${SERVER_URL}/settings/players/${player_id}${q}`, { method: 'DELETE' });
-    signal('Favorite.Player.Removed');
+    // Update UI immediately (optimistic), then confirm with server
     setSettings(s => {
       if (!s) return s;
       const next = { ...s.FavoritePlayers };
       delete next[player_id];
-      return { ...s, FavoritePlayers: next };
+      const updated = { ...s, FavoritePlayers: next };
+      // Keep AsyncStorage cache in sync so cold-start doesn't show deleted player
+      AsyncStorage.getItem(SETTINGS_CACHE_KEY).then(raw => {
+        if (!raw) return;
+        try {
+          const cached = JSON.parse(raw);
+          if (cached?.settings?.FavoritePlayers) {
+            delete cached.settings.FavoritePlayers[player_id];
+            AsyncStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(cached)).catch(() => {});
+          }
+        } catch {}
+      }).catch(() => {});
+      return updated;
     });
     setPlayerEdits(prev => { const n = { ...prev }; delete n[player_id]; return n; });
+    signal('Favorite.Player.Removed');
+    const q = `?user_token=${encodeURIComponent(userToken)}`;
+    apiDelete(`/settings/players/${player_id}${q}`).catch(() => {});
   };
 
   // ── Soccer team CRUD ──────────────────────────────────────────
@@ -787,18 +703,20 @@ export default function FavoritesScreen() {
     if (!edit) return;
     setSaving(true);
     try {
+      const dramaThreshold = edit.config.drama_radar?.threshold ?? 7.0;
       await upsertFavTeam({
         ...team,
-        drama_threshold: edit.drama_threshold,
+        drama_threshold: dramaThreshold,
         alert_type: edit.alert_type,
         paused: edit.paused,
         notify_at_kickoff: edit.notify_at_kickoff,
+        config: edit.config,
         user_token: userToken,
       });
       setSoccerFavs(prev => prev ? {
         ...prev,
         teams: prev.teams.map(t => t.team_id === teamId
-          ? { ...t, drama_threshold: edit.drama_threshold, alert_type: edit.alert_type, paused: edit.paused, notify_at_kickoff: edit.notify_at_kickoff }
+          ? { ...t, drama_threshold: dramaThreshold, alert_type: edit.alert_type, paused: edit.paused, notify_at_kickoff: edit.notify_at_kickoff, config: edit.config }
           : t),
       } : prev);
       flashSaved(`s-${teamId}`);
@@ -840,7 +758,7 @@ export default function FavoritesScreen() {
     setSoccerTeamSearch('');
     setSoccerTeamResults([]);
     setSoccerPickerLeague('premier_league');
-    setNewSoccerDramaThreshold(7.0);
+    setNewSoccerConfig(defaultFollowConfig());
     setNewSoccerAlertType('silent');
     setNewSoccerNotifyKickoff(false);
     setSoccerTeamModalVisible(true);
@@ -856,14 +774,16 @@ export default function FavoritesScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setSaving(true);
     try {
+      const dramaThreshold = newSoccerConfig.drama_radar?.threshold ?? 7.0;
       await upsertFavTeam({
         team_id: pickedSoccerTeam.id,
         team_name: pickedSoccerTeam.name,
         team_ids: pickedSoccerTeam.ids,
-        drama_threshold: newSoccerDramaThreshold,
+        drama_threshold: dramaThreshold,
         alert_type: newSoccerAlertType,
         paused: false,
         notify_at_kickoff: newSoccerNotifyKickoff,
+        config: newSoccerConfig,
         user_token: userToken,
       });
       // Sync to local follow store so the feed shows this team's games immediately.
@@ -877,17 +797,18 @@ export default function FavoritesScreen() {
         team_id: pickedSoccerTeam.id,
         team_name: pickedSoccerTeam.name,
         team_ids: pickedSoccerTeam.ids,
-        drama_threshold: newSoccerDramaThreshold,
+        drama_threshold: dramaThreshold,
         alert_type: newSoccerAlertType,
         paused: false,
         notify_at_kickoff: newSoccerNotifyKickoff,
+        config: newSoccerConfig,
       };
       setSoccerFavs(prev => prev
         ? { ...prev, teams: [...prev.teams.filter(t => t.team_id !== pickedSoccerTeam.id), newTeam] }
         : { teams: [newTeam], players: [], competitions: [] });
       setSoccerTeamEdits(prev => ({
         ...prev,
-        [pickedSoccerTeam.id]: { drama_threshold: newSoccerDramaThreshold, alert_type: newSoccerAlertType, paused: false, notify_at_kickoff: newSoccerNotifyKickoff },
+        [pickedSoccerTeam.id]: { config: newSoccerConfig, alert_type: newSoccerAlertType, paused: false, notify_at_kickoff: newSoccerNotifyKickoff },
       }));
       closeSoccerTeamModal();
     } finally { setSaving(false); }
@@ -895,17 +816,19 @@ export default function FavoritesScreen() {
 
   // ── Soccer player add modal ───────────────────────────────────────────
   const openSoccerPlayerModal = () => {
+    setPickedWcTeam(null);
+    setWcSquadPlayers([]);
     setPickedSoccerPlayer(null);
     setSoccerPlayerSearch('');
-    setSoccerPlayerResults([]);
     setNewSoccerPlayerAlertType('silent');
     setSoccerPlayerModalVisible(true);
   };
   const closeSoccerPlayerModal = () => {
     setSoccerPlayerModalVisible(false);
+    setPickedWcTeam(null);
+    setWcSquadPlayers([]);
     setPickedSoccerPlayer(null);
     setSoccerPlayerSearch('');
-    setSoccerPlayerResults([]);
   };
   const confirmAddSoccerPlayer = async () => {
     if (!pickedSoccerPlayer || !requireToken()) return;
@@ -990,17 +913,17 @@ export default function FavoritesScreen() {
   const histCats = hist?.categories;
 
   const FAV_TABS: { id: FavTab; label: string; icon: IoniconName }[] = [
-    { id: 'basketball', label: 'Basketball', icon: 'basketball-outline' },
-    { id: 'football',   label: 'World Cup',  icon: 'earth-outline'     },
-    { id: 'radar',      label: 'Radar',      icon: 'radio-outline'     },
-    { id: 'historical', label: 'Historical', icon: 'time-outline'      },
+    { id: 'basketball', label: t('fav.tab.basketball'), icon: 'basketball-outline' },
+    { id: 'football',   label: t('fav.tab.football'),   icon: 'earth-outline'     },
+    { id: 'radar',      label: t('fav.tab.radar'),      icon: 'radio-outline'     },
+    { id: 'historical', label: t('fav.tab.historical'), icon: 'time-outline'      },
   ];
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: C.bg }]}>
       <View style={[styles.header, { borderBottomColor: C.border }]}>
         <HamburgerButton />
-        <Text style={[styles.headerTitle, { color: C.textPrimary }]}>Alert Settings</Text>
+        <Text style={[styles.headerTitle, { color: C.textPrimary }]}>{t('fav.title')}</Text>
         <View style={{ width: 44 }} />
       </View>
 
@@ -1011,7 +934,7 @@ export default function FavoritesScreen() {
         >
           <Ionicons name={allPaused ? 'play-circle' : 'pause-circle'} size={20} color="#fff" />
           <Text style={styles.pauseAllBtnText}>
-            {allPaused ? 'Resume All Favorites' : 'Pause All Favorites'}
+            {allPaused ? t('fav.resumeAll') : t('fav.pauseAll')}
           </Text>
         </TouchableOpacity>
       )}
@@ -1253,20 +1176,18 @@ export default function FavoritesScreen() {
         {activeTab === 'football' && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>{t('soccer.favorites.teams')}</Text>
-            <Text style={styles.sectionDesc}>
-              Persistent drama monitors — notified whenever a followed team plays a high-drama match.
-            </Text>
+            <Text style={styles.sectionDesc}>{t('soccer.favorites.teamsSub')}</Text>
 
             <TouchableOpacity style={styles.addRowBtn} onPress={openSoccerTeamModal}>
               <Ionicons name="add-circle-outline" size={20} color={C.accentBlue} />
-              <Text style={styles.addRowBtnText}>Add Soccer Team</Text>
+              <Text style={styles.addRowBtnText}>{t('soccer.favorites.addTeam')}</Text>
             </TouchableOpacity>
 
             {!soccerFavs || soccerFavs.teams.length === 0 ? (
               <Text style={styles.emptyHint}>{t('soccer.favorites.noTeams')}</Text>
             ) : (
               soccerFavs.teams.map(team => {
-                const edit = soccerTeamEdits[team.team_id] ?? { drama_threshold: team.drama_threshold, alert_type: team.alert_type, paused: team.paused, notify_at_kickoff: team.notify_at_kickoff ?? false };
+                const edit = soccerTeamEdits[team.team_id] ?? { config: parseServerConfig(team), alert_type: team.alert_type, paused: team.paused, notify_at_kickoff: team.notify_at_kickoff ?? false };
                 return (
                   <View key={team.team_id} style={styles.favCard}>
                     <View style={styles.favCardHeader}>
@@ -1286,27 +1207,14 @@ export default function FavoritesScreen() {
                       </TouchableOpacity>
                     </View>
 
-                    <View style={styles.sliderRow}>
-                      <Text style={styles.inputLabel}>DRAMA THRESHOLD</Text>
-                      <Text style={styles.sliderValue}>{edit.drama_threshold.toFixed(1)}</Text>
-                    </View>
-                    <Slider
-                      style={styles.slider}
-                      minimumValue={5} maximumValue={9.5} step={0.5}
-                      value={edit.drama_threshold}
-                      onValueChange={v => setSoccerTeamEdits(prev => ({ ...prev, [team.team_id]: { ...edit, drama_threshold: v } }))}
-                      minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
+                    <SoccerCriteriaEditor
+                      config={edit.config}
+                      notifyAtKickoff={edit.notify_at_kickoff}
+                      onChangeConfig={cfg => setSoccerTeamEdits(prev => ({ ...prev, [team.team_id]: { ...edit, config: cfg } }))}
+                      onChangeNotifyAtKickoff={v => setSoccerTeamEdits(prev => ({ ...prev, [team.team_id]: { ...edit, notify_at_kickoff: v } }))}
+                      colors={C}
+                      t={t}
                     />
-
-                    <View style={styles.noCondRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.inputLabel}>NOTIFY AT KICKOFF</Text>
-                      </View>
-                      <BasketballToggle
-                        value={edit.notify_at_kickoff}
-                        onValueChange={v => setSoccerTeamEdits(prev => ({ ...prev, [team.team_id]: { ...edit, notify_at_kickoff: v } }))}
-                      />
-                    </View>
 
                     <View style={styles.alertTypeRow}>
                       {(['alarm', 'silent'] as const).map(type => (
@@ -1335,13 +1243,11 @@ export default function FavoritesScreen() {
         {activeTab === 'football' && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>{t('soccer.favorites.players')}</Text>
-            <Text style={styles.sectionDesc}>
-              Persistent player monitors — notified when a followed player scores or gets carded.
-            </Text>
+            <Text style={styles.sectionDesc}>{t('soccer.favorites.playersSub')}</Text>
 
             <TouchableOpacity style={styles.addRowBtn} onPress={openSoccerPlayerModal}>
               <Ionicons name="add-circle-outline" size={20} color={C.accentBlue} />
-              <Text style={styles.addRowBtnText}>Add Soccer Player</Text>
+              <Text style={styles.addRowBtnText}>{t('soccer.favorites.addPlayer')}</Text>
             </TouchableOpacity>
 
             {!soccerFavs || soccerFavs.players.length === 0 ? (
@@ -1389,9 +1295,9 @@ export default function FavoritesScreen() {
               <BasketballToggle value={radar?.enabled ?? false} onValueChange={v => { signal('Radar.Toggled', { enabled: String(v), mode: radar?.alert_type ?? 'silent', maxDiff: String(radar?.max_diff ?? 5), leagueCount: String(radar?.leagues?.length ?? 1) }); patchGlobalRadar({ enabled: v }); }} />
             </View>
 
-            <View style={[styles.alertTypeRow, !settings && { opacity: 0.4 }]}>
+            <View style={[styles.alertTypeRow, !radar?.enabled && { opacity: 0.4 }]}>
               {(['alarm', 'silent'] as const).map(type => (
-                <TouchableOpacity key={type} activeOpacity={1} disabled={!settings} style={[styles.alertTypeBtn, (radar?.alert_type ?? 'silent') === type && styles.alertTypeBtnActive]} onPress={() => patchGlobalRadar({ alert_type: type })}>
+                <TouchableOpacity key={type} activeOpacity={1} disabled={!radar?.enabled} style={[styles.alertTypeBtn, (radar?.alert_type ?? 'silent') === type && styles.alertTypeBtnActive]} onPress={() => patchGlobalRadar({ alert_type: type })}>
                   <Ionicons name={type === 'alarm' ? 'notifications-outline' : 'notifications-off-outline'} size={14} color={C.textMuted} />
                   <Text style={[styles.alertTypeText, (radar?.alert_type ?? 'silent') === type && styles.alertTypeTextActive]}>{type === 'alarm' ? t('settings.alarm') : t('settings.silent')}</Text>
                 </TouchableOpacity>
@@ -1436,42 +1342,95 @@ export default function FavoritesScreen() {
             </View>
           </View>
 
-          {/* ── Football Radar ────────────────────────────────────────── */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>🌍 WORLD CUP</Text>
-            <Text style={styles.sectionDesc}>
-              Receive alerts when any match in these leagues reaches your drama threshold.{'\n'}
-              To follow a league for display only, tap ★ in the Sports tab.
-            </Text>
+          {/* ── Football / World Cup Radar ───────────────────────────── */}
+          {(() => {
+            const wcEdit   = compEdits['world_cup'] ?? { drama_threshold: 7.0, alert_type: 'silent' as const };
+            const wcEnabled = !!(soccerFavs?.competitions?.some(c => c.competition_id === 'world_cup'));
+            const drBand   = wcEdit.drama_threshold >= 8 ? C.orange : wcEdit.drama_threshold >= 5 ? C.accentBlue : C.textMuted;
+            const bandLabel = wcEdit.drama_threshold >= 8 ? t('drama.band.mustWatch') : wcEdit.drama_threshold >= 5 ? t('drama.band.worthLooking') : t('drama.band.quiet');
 
-            <TouchableOpacity style={styles.addRowBtn} onPress={() => setLeaguePickerVisible(true)}>
-              <Ionicons name="add-circle-outline" size={20} color={C.accentBlue} />
-              <Text style={styles.addRowBtnText}>Add League Monitor</Text>
-            </TouchableOpacity>
+            const toggleWcRadar = (enabled: boolean) => {
+              if (!requireToken()) return;
+              // Optimistic: update UI immediately
+              if (enabled) {
+                setSoccerFavs(prev => {
+                  const comps = prev?.competitions ?? [];
+                  if (comps.some(c => c.competition_id === 'world_cup')) return prev;
+                  return { teams: prev?.teams ?? [], players: prev?.players ?? [], competitions: [...comps, { competition_id: 'world_cup', drama_threshold: wcEdit.drama_threshold, alert_type: wcEdit.alert_type }] };
+                });
+                upsertFavCompetition({ userToken, competitionId: 'world_cup', dramaThreshold: wcEdit.drama_threshold, alertType: wcEdit.alert_type }).catch(() => {});
+              } else {
+                setSoccerFavs(prev => prev ? { ...prev, competitions: prev.competitions.filter(c => c.competition_id !== 'world_cup') } : prev);
+                deleteFavCompetition('world_cup', userToken).catch(() => {});
+              }
+              Haptics.selectionAsync();
+            };
 
-            {soccerFavs && soccerFavs.competitions.map(comp => {
-                const info = LeagueCatalog.info(comp.competition_id);
-                return (
-                  <View key={comp.competition_id} style={styles.leagueRow}>
-                    <LeagueBadge leagueId={comp.competition_id} size={36} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.favName}>{info.label}</Text>
-                      <Text style={styles.pickerRowSub}>Drama ≥ {comp.drama_threshold.toFixed(1)}</Text>
-                    </View>
-                    <TouchableOpacity
-                      onPress={async () => {
-                        if (!userToken) return;
-                        await deleteFavCompetition(comp.competition_id, userToken).catch(() => {});
-                        setSoccerFavs(prev => prev ? { ...prev, competitions: prev.competitions.filter(c => c.competition_id !== comp.competition_id) } : prev);
-                      }}
-                      style={styles.removeBtn}
-                    >
-                      <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
+            const saveWcRadar = async () => {
+              if (!requireToken()) return;
+              setSaving(true);
+              try {
+                await upsertFavCompetition({ userToken, competitionId: 'world_cup', dramaThreshold: wcEdit.drama_threshold, alertType: wcEdit.alert_type });
+                setSoccerFavs(prev => prev ? {
+                  ...prev,
+                  competitions: wcEnabled
+                    ? prev.competitions.map(c => c.competition_id === 'world_cup' ? { ...c, drama_threshold: wcEdit.drama_threshold, alert_type: wcEdit.alert_type } : c)
+                    : [...prev.competitions, { competition_id: 'world_cup', drama_threshold: wcEdit.drama_threshold, alert_type: wcEdit.alert_type }],
+                } : prev);
+                Haptics.selectionAsync();
+                flashSaved('wc-radar');
+              } finally { setSaving(false); }
+            };
+
+            return (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>{t('fav.wc.title')}</Text>
+                <Text style={styles.sectionDesc}>{t('soccer.favorites.wcSub')}</Text>
+
+                <View style={styles.switchRow}>
+                  <Text style={styles.rowLabel}>{t('fav.wc.enable')}</Text>
+                  <BasketballToggle value={wcEnabled} onValueChange={toggleWcRadar} emoji="⚽" />
+                </View>
+
+                <View style={[styles.alertTypeRow, !wcEnabled && { opacity: 0.4 }]}>
+                  {(['alarm', 'silent'] as const).map(type => (
+                    <TouchableOpacity key={type} activeOpacity={1} disabled={!wcEnabled}
+                      style={[styles.alertTypeBtn, wcEdit.alert_type === type && styles.alertTypeBtnActive]}
+                      onPress={() => setCompEdits(prev => ({ ...prev, 'world_cup': { ...wcEdit, alert_type: type } }))}>
+                      <Ionicons name={type === 'alarm' ? 'notifications-outline' : 'notifications-off-outline'} size={14} color={C.textMuted} />
+                      <Text style={[styles.alertTypeText, wcEdit.alert_type === type && styles.alertTypeTextActive]}>{type === 'alarm' ? t('settings.alarm') : t('settings.silent')}</Text>
                     </TouchableOpacity>
-                  </View>
-                );
-              })}
-          </View>
+                  ))}
+                </View>
+
+                {wcEnabled && (
+                  <>
+                    <View style={styles.sliderRow}>
+                      <Text style={styles.inputLabel}>{t('drama.radar.threshold')}</Text>
+                      <Text style={[styles.sliderValue, { color: drBand }]}>{wcEdit.drama_threshold.toFixed(1)}</Text>
+                    </View>
+                    <Slider
+                      style={styles.slider}
+                      minimumValue={5.0} maximumValue={9.5} step={0.5}
+                      value={wcEdit.drama_threshold}
+                      onValueChange={v => setCompEdits(prev => ({ ...prev, 'world_cup': { ...wcEdit, drama_threshold: v } }))}
+                      minimumTrackTintColor={drBand} maximumTrackTintColor={C.border} thumbTintColor={drBand}
+                    />
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <Text style={[styles.rowSub, { fontSize: 10 }]}>5.0</Text>
+                      <Text style={[styles.rowSub, { fontSize: 10, fontWeight: '800', color: drBand }]}>{bandLabel.toUpperCase()}</Text>
+                      <Text style={[styles.rowSub, { fontSize: 10 }]}>9.5</Text>
+                    </View>
+                    <TouchableOpacity style={styles.updateBtn} onPress={saveWcRadar} disabled={saving}>
+                      <Text style={[styles.updateBtnText, savedId === 'wc-radar' && styles.savedBtnText]}>
+                        {saving ? t('settings.saving') : savedId === 'wc-radar' ? t('settings.saved') : t('settings.saveRadar')}
+                      </Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+              </View>
+            );
+          })()}
         </>)}
 
         {/* ══════════════════════════════════════════════════════════════
@@ -1489,9 +1448,9 @@ export default function FavoritesScreen() {
               <BasketballToggle value={hist?.enabled ?? false} onValueChange={v => { signal('Historical.Toggled', { enabled: String(v), mode: (hist as any)?.alert_type ?? 'silent', scoring_40_half: String(hist?.categories?.scoring_40_half), threes_11: String(hist?.categories?.threes_11), quad_double: String(hist?.categories?.quad_double_threat) }); patchHistorical({ enabled: v }); }} />
             </View>
 
-            <View style={[styles.alertTypeRow, !settings && { opacity: 0.4 }]}>
+            <View style={[styles.alertTypeRow, !hist?.enabled && { opacity: 0.4 }]}>
               {(['alarm', 'silent'] as const).map(type => (
-                <TouchableOpacity key={type} activeOpacity={1} disabled={!settings} style={[styles.alertTypeBtn, ((hist as any)?.alert_type ?? 'silent') === type && styles.alertTypeBtnActive]} onPress={() => patchHistorical({ alert_type: type })}>
+                <TouchableOpacity key={type} activeOpacity={1} disabled={!hist?.enabled} style={[styles.alertTypeBtn, ((hist as any)?.alert_type ?? 'silent') === type && styles.alertTypeBtnActive]} onPress={() => patchHistorical({ alert_type: type })}>
                   <Ionicons name={type === 'alarm' ? 'notifications-outline' : 'notifications-off-outline'} size={14} color={C.textMuted} />
                   <Text style={[styles.alertTypeText, ((hist as any)?.alert_type ?? 'silent') === type && styles.alertTypeTextActive]}>{type === 'alarm' ? t('settings.alarm') : t('settings.silent')}</Text>
                 </TouchableOpacity>
@@ -1517,11 +1476,55 @@ export default function FavoritesScreen() {
 
           {/* ── Football Historical ───────────────────────────────────── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>🌍 WORLD CUP</Text>
-            <View style={styles.emptyState}>
-              <Ionicons name="time-outline" size={28} color={C.border} />
-              <Text style={styles.emptyHint}>Coming soon</Text>
+            <Text style={styles.sectionTitle}>⚽ {t('hist.title').toUpperCase()}</Text>
+            <Text style={styles.sectionDesc}>{t('hist.subtitle')}</Text>
+
+            <View style={styles.switchRow}>
+              <Text style={styles.rowLabel}>{t('hist.enable')}</Text>
+              <BasketballToggle
+                emoji="⚽"
+                value={soccerHistoric?.enabled ?? false}
+                onValueChange={v => patchSoccerHistoric({ enabled: v })}
+              />
             </View>
+
+            <View style={[styles.alertTypeRow, !(soccerHistoric?.enabled) && { opacity: 0.4 }]}>
+              {(['alarm', 'silent'] as const).map(type => (
+                <TouchableOpacity
+                  key={type}
+                  activeOpacity={1}
+                  disabled={!soccerHistoric?.enabled}
+                  style={[styles.alertTypeBtn, (soccerHistoric?.alert_type ?? 'silent') === type && styles.alertTypeBtnActive]}
+                  onPress={() => patchSoccerHistoric({ alert_type: type })}
+                >
+                  <Ionicons name={type === 'alarm' ? 'notifications-outline' : 'notifications-off-outline'} size={14} color={C.textMuted} />
+                  <Text style={[styles.alertTypeText, (soccerHistoric?.alert_type ?? 'silent') === type && styles.alertTypeTextActive]}>
+                    {type === 'alarm' ? t('settings.alarm') : t('settings.silent')}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {soccerHistoric?.enabled && SOCCER_HISTORIC_GROUPS.map(group => (
+              <View key={group.key} style={{ marginTop: 16 }}>
+                <Text style={[styles.sectionTitle, { fontSize: 10, marginBottom: 6 }]}>
+                  {t(`hist.group.${group.key}` as any)}
+                </Text>
+                {group.categories.map(({ key, labelKey, subKey }) => (
+                  <View key={key} style={styles.categoryRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowLabel}>{t(labelKey as any)}</Text>
+                      <Text style={styles.rowSub}>{t(subKey as any)}</Text>
+                    </View>
+                    <BasketballToggle
+                      emoji="⚽"
+                      value={soccerHistoric.categories[key] ?? false}
+                      onValueChange={v => patchSoccerHistoric({ categories: { [key]: v } })}
+                    />
+                  </View>
+                ))}
+              </View>
+            ))}
           </View>
         </>)}
 
@@ -1996,7 +1999,7 @@ export default function FavoritesScreen() {
               </TouchableOpacity>
             </View>
             <Text style={[styles.sectionDesc, { paddingHorizontal: 16, paddingTop: 8 }]}>
-              Pick a league — you'll receive alerts when any match in it crosses the drama threshold.
+              Pick a league — you&apos;ll receive alerts when any match in it crosses the drama threshold.
             </Text>
             <FlatList
               data={LeagueCatalog.footballLeagues().filter(
@@ -2114,7 +2117,43 @@ export default function FavoritesScreen() {
                   )
                 ) : leagueBrowseLoading ? (
                   <ActivityIndicator style={{ marginTop: 20 }} color={C.accentBlue} />
+                ) : soccerPickerLeague === 'world_cup' ? (
+                  /* ── World Cup: grouped by A-L, same as feed search ── */
+                  <SectionList
+                    sections={(() => {
+                      const groups = new Map<string, typeof WC2026_TEAMS>();
+                      for (const t of WC2026_TEAMS) {
+                        if (!groups.has(t.group)) groups.set(t.group, []);
+                        groups.get(t.group)!.push(t);
+                      }
+                      return [...groups.entries()].map(([g, teams]) => ({
+                        title: `GROUP ${g}`,
+                        data: teams.map(t => ({ id: t.id, name: t.name, logo: t.logo, sport: 'football' as const, league: 'world_cup', ids: undefined })),
+                      }));
+                    })()}
+                    keyExtractor={item => item.id}
+                    initialNumToRender={24} maxToRenderPerBatch={16} windowSize={5}
+                    renderSectionHeader={({ section }) => (
+                      <Text style={[styles.sectionTitle, { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, backgroundColor: C.bg }]}>{section.title}</Text>
+                    )}
+                    renderItem={({ item: team }) => {
+                      const isFav = soccerFavs?.teams.some(t => t.team_id === team.id);
+                      return (
+                        <TouchableOpacity style={styles.pickerRow} onPress={() => setPickedSoccerTeam(team)}>
+                          <SoccerTeamLogo teamId={team.id} teamIds={team.ids} name={team.name} crestMap={teamCrestMap} logo={team.logo} size={28} />
+                          <Text style={styles.pickerRowText}>{team.name}</Text>
+                          <View style={styles.pickerRowRight}>
+                            {isFav && <Text style={styles.savedBadge}>★</Text>}
+                            <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    }}
+                    ItemSeparatorComponent={ListSeparator}
+                    contentContainerStyle={{ paddingBottom: 24 }}
+                  />
                 ) : (
+                  /* ── Other leagues: flat list ── */
                   <FlatList
                     data={(() => { const c = soccerTeamCache.filter(tm => tm.league === soccerPickerLeague); return c.length > 0 ? c : leagueBrowseTeams; })()}
                     keyExtractor={item => item.id}
@@ -2147,29 +2186,18 @@ export default function FavoritesScreen() {
                     <SoccerTeamLogo teamId={pickedSoccerTeam.id} teamIds={pickedSoccerTeam.ids} name={pickedSoccerTeam.name} crestMap={teamCrestMap} size={36} />
                     <Text style={styles.configTitle}>{pickedSoccerTeam.name}</Text>
                   </View>
-                  <Text style={styles.configSub}>Drama monitor — notified when this team plays a high-drama match.</Text>
+                  <Text style={styles.configSub}>Configure alerts for when this team plays.</Text>
 
-                  <View style={styles.sliderRow}>
-                    <Text style={styles.inputLabel}>DRAMA THRESHOLD</Text>
-                    <Text style={styles.sliderValue}>{newSoccerDramaThreshold.toFixed(1)}</Text>
-                  </View>
-                  <Slider
-                    style={styles.slider}
-                    minimumValue={5} maximumValue={9.5} step={0.5}
-                    value={newSoccerDramaThreshold}
-                    onValueChange={setNewSoccerDramaThreshold}
-                    minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
+                  <SoccerCriteriaEditor
+                    config={newSoccerConfig}
+                    notifyAtKickoff={newSoccerNotifyKickoff}
+                    onChangeConfig={setNewSoccerConfig}
+                    onChangeNotifyAtKickoff={setNewSoccerNotifyKickoff}
+                    colors={C}
+                    t={t}
                   />
 
-                  <View style={styles.noCondRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.inputLabel}>NOTIFY AT KICKOFF</Text>
-                      <Text style={styles.noCondSub}>Also notify when the match starts</Text>
-                    </View>
-                    <BasketballToggle value={newSoccerNotifyKickoff} onValueChange={setNewSoccerNotifyKickoff} />
-                  </View>
-
-                  <View style={styles.alertTypeRow}>
+                  <View style={[styles.alertTypeRow, { marginTop: 8 }]}>
                     {(['alarm', 'silent'] as const).map(type => (
                       <TouchableOpacity
                         key={type}
@@ -2208,28 +2236,37 @@ export default function FavoritesScreen() {
       <Modal visible={soccerPlayerModalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
+
+            {/* Header — back button changes per step */}
             <View style={styles.modalHeader}>
-              {pickedSoccerPlayer ? (
-                <TouchableOpacity onPress={() => setPickedSoccerPlayer(null)} style={styles.backBtn}>
+              {(pickedSoccerPlayer || pickedWcTeam) ? (
+                <TouchableOpacity
+                  onPress={() => pickedSoccerPlayer ? setPickedSoccerPlayer(null) : setPickedWcTeam(null)}
+                  style={styles.backBtn}
+                >
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
-                  <Text style={styles.backBtnText}>Search</Text>
+                  <Text style={styles.backBtnText} numberOfLines={1}>
+                    {pickedSoccerPlayer ? pickedWcTeam?.name ?? 'Players' : 'Teams'}
+                  </Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
-              <Text style={styles.modalTitle}>
-                {pickedSoccerPlayer ? pickedSoccerPlayer.name : 'Add Soccer Player'}
+              <Text style={styles.modalTitle} numberOfLines={1}>
+                {pickedSoccerPlayer ? pickedSoccerPlayer.name : pickedWcTeam ? pickedWcTeam.name : 'Add Soccer Player'}
               </Text>
               <TouchableOpacity onPress={closeSoccerPlayerModal} style={styles.closeBtn}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
 
-            {!pickedSoccerPlayer && (
+            {/* ── Step 1: WC team list ── */}
+            {!pickedWcTeam && !pickedSoccerPlayer && (
               <>
+                {/* Search bar */}
                 <View style={styles.searchBar}>
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search player..."
+                    placeholder="Search country..."
                     placeholderTextColor={C.textMuted}
                     value={soccerPlayerSearch}
                     onChangeText={setSoccerPlayerSearch}
@@ -2243,48 +2280,93 @@ export default function FavoritesScreen() {
                   )}
                 </View>
 
-                {soccerPlayerSearch.length < 2 ? (
-                  <View style={{ padding: 32, alignItems: 'center', gap: 10 }}>
-                    <Ionicons name="search-outline" size={36} color={C.textMuted} />
-                    <Text style={[styles.emptyHint, { textAlign: 'center' }]}>Type a player's name to search</Text>
-                  </View>
-                ) : soccerPlayerSearching ? (
-                  <ActivityIndicator style={{ marginTop: 20 }} color={C.accentBlue} />
-                ) : (
-                  <FlatList
-                    data={soccerPlayerResults}
-                    keyExtractor={item => item.id}
-                    initialNumToRender={15} maxToRenderPerBatch={10} windowSize={5}
-                    renderItem={({ item: player }) => {
-                      const isFav = soccerFavs?.players.some(p => p.player_id === player.id);
-                      return (
-                        <TouchableOpacity style={styles.pickerRow} onPress={() => setPickedSoccerPlayer(player)}>
-                          <View style={styles.playerInitialBadge}>
-                            <Ionicons name="person" size={16} color={C.textMuted} />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.pickerRowText}>{player.name}</Text>
-                            {(player.team_name || player.position) && (
-                              <Text style={styles.pickerRowSub}>
-                                {[player.team_name, player.position].filter(Boolean).join('  ·  ')}
-                              </Text>
-                            )}
-                          </View>
-                          <View style={styles.pickerRowRight}>
-                            {isFav && <Text style={styles.savedBadge}>★</Text>}
-                            <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
-                          </View>
-                        </TouchableOpacity>
-                      );
-                    }}
-                    ItemSeparatorComponent={ListSeparator}
-                    contentContainerStyle={{ paddingBottom: 24 }}
-                    ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>No players found</Text>}
-                  />
-                )}
+                <SectionList
+                  sections={(() => {
+                    const q = soccerPlayerSearch.toLowerCase();
+                    const groups = new Map<string, WcTeam[]>();
+                    for (const t of WC2026_TEAMS) {
+                      if (q && !t.name.toLowerCase().includes(q)) continue;
+                      if (!groups.has(t.group)) groups.set(t.group, []);
+                      groups.get(t.group)!.push(t);
+                    }
+                    return [...groups.entries()].map(([g, teams]) => ({ title: `GROUP ${g}`, data: teams }));
+                  })()}
+                  keyExtractor={item => item.id}
+                  initialNumToRender={12} maxToRenderPerBatch={8} windowSize={5}
+                  renderSectionHeader={({ section }) => (
+                    <Text style={[styles.sectionTitle, { fontSize: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 2, backgroundColor: C.bg }]}>
+                      {section.title}
+                    </Text>
+                  )}
+                  renderItem={({ item: team }) => (
+                    <TouchableOpacity style={styles.pickerRow} onPress={() => setPickedWcTeam(team)}>
+                      <SoccerTeamLogo teamId={team.id} name={team.name} crestMap={teamCrestMap} logo={team.logo} size={28} />
+                      <Text style={styles.pickerRowText}>{team.name}</Text>
+                      <View style={styles.pickerRowRight}>
+                        <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
+                      </View>
+                    </TouchableOpacity>
+                  )}
+                  ItemSeparatorComponent={ListSeparator}
+                  contentContainerStyle={{ paddingBottom: 24 }}
+                />
               </>
             )}
 
+            {/* ── Step 2: Squad player list ── */}
+            {pickedWcTeam && !pickedSoccerPlayer && (
+              wcSquadLoading ? (
+                <ActivityIndicator style={{ marginTop: 40 }} color={C.accentBlue} />
+              ) : wcSquadPlayers.length === 0 ? (
+                <View style={{ padding: 32, alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="people-outline" size={32} color={C.textMuted} />
+                  <Text style={[styles.emptyHint, { textAlign: 'center' }]}>Squad not available</Text>
+                </View>
+              ) : (
+                <FlatList
+                  data={wcSquadPlayers}
+                  keyExtractor={item => String(item.player_id)}
+                  initialNumToRender={20} maxToRenderPerBatch={15} windowSize={5}
+                  renderItem={({ item: player }) => {
+                    const pid = String(player.player_id);
+                    const isFav = soccerFavs?.players.some(p => p.player_id === pid);
+                    return (
+                      <TouchableOpacity
+                        style={styles.pickerRow}
+                        onPress={() => {
+                          setPickedSoccerPlayer({
+                            id: pid,
+                            name: player.name,
+                            sport: 'football',
+                            team_id: pickedWcTeam.id,
+                            team_name: pickedWcTeam.name,
+                            position: player.position,
+                          });
+                        }}
+                      >
+                        <View style={[styles.playerInitialBadge, { backgroundColor: C.cardAlt }]}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: C.textMuted }}>
+                            {player.jersey_number ?? '?'}
+                          </Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.pickerRowText}>{player.name}</Text>
+                          {player.position && <Text style={styles.pickerRowSub}>{player.position}</Text>}
+                        </View>
+                        <View style={styles.pickerRowRight}>
+                          {isFav && <Text style={styles.savedBadge}>★</Text>}
+                          <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  }}
+                  ItemSeparatorComponent={ListSeparator}
+                  contentContainerStyle={{ paddingBottom: 24 }}
+                />
+              )
+            )}
+
+            {/* ── Step 3: Alert config ── */}
             {pickedSoccerPlayer && (
               <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
                 <View style={styles.configArea}>
@@ -2326,6 +2408,7 @@ export default function FavoritesScreen() {
                 </View>
               </ScrollView>
             )}
+
           </View>
         </View>
       </Modal>
@@ -2345,194 +2428,3 @@ export default function FavoritesScreen() {
     </SafeAreaView>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const makeStyles = (C: AppColors) => StyleSheet.create({
-  container: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
-  headerTitle: tabHeaderTitle,
-  section: {
-    marginHorizontal: 16, marginTop: 14,
-    backgroundColor: C.card, borderRadius: 16,
-    borderWidth: 1, borderColor: C.border, padding: 16,
-  },
-  sectionTitle: { fontSize: 11, fontWeight: '800', color: C.textMuted, letterSpacing: 2, marginBottom: 4 },
-  sectionDesc:  { fontSize: 12, color: C.textMuted, lineHeight: 17, marginBottom: 14 },
-  addRowBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingVertical: 10, paddingHorizontal: 12,
-    backgroundColor: 'rgba(77,140,245,0.1)',
-    borderRadius: 10, borderWidth: 1, borderColor: C.accentBlue, marginBottom: 12,
-  },
-  addRowBtnText: { color: C.accentBlue, fontWeight: '700', fontSize: 14 },
-  condCard: {
-    backgroundColor: C.card, borderRadius: 10,
-    borderWidth: 1, borderColor: C.border, padding: 12, marginBottom: 8,
-  },
-  condCardHeader: { flexDirection: 'row', alignItems: 'center' },
-  condCardTitle:  { fontSize: 14, fontWeight: '700', color: C.textPrimary },
-  condCardSub:    { fontSize: 12, color: C.textMuted, marginTop: 2 },
-  favCard: {
-    backgroundColor: C.bg, borderRadius: 12,
-    borderWidth: 1, borderColor: C.border, padding: 12, marginTop: 10,
-  },
-  favCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  favName: { fontSize: 15, fontWeight: '800', color: C.textPrimary, flex: 1 },
-  favRow:  { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.borderMuted },
-  removeText: { fontSize: 13, fontWeight: '600', color: C.red },
-  inputLabel: { fontSize: 10, fontWeight: '800', color: C.textMuted, letterSpacing: 1.5, marginBottom: 0, marginTop: 10 },
-  noCondRow:  { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10, marginBottom: 4 },
-  noCondSub:  { fontSize: 11, color: C.textMuted, marginTop: 2, lineHeight: 15 },
-  sliderRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
-  sliderValue: { fontSize: 18, fontWeight: '800', color: C.orange },
-  slider:      { width: '100%', height: 40, marginBottom: 4 },
-  quarterRow:  { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  qBtn: {
-    flex: 1, height: 40, borderRadius: 8,
-    backgroundColor: C.card, justifyContent: 'center', alignItems: 'center',
-    borderWidth: 1, borderColor: C.border,
-  },
-  qBtnActive:     { backgroundColor: C.red, borderColor: C.red },
-  qBtnText:       { fontSize: 13, fontWeight: '700', color: C.textMuted },
-  qBtnTextActive: { color: '#fff' },
-  updateBtn: {
-    backgroundColor: 'rgba(29,66,138,0.25)', padding: 10,
-    borderRadius: 10, alignItems: 'center',
-    borderWidth: 1, borderColor: C.blue,
-  },
-  updateBtnText: { color: C.accentBlue, fontWeight: '800', fontSize: 13 },
-  savedBtnText:  { color: C.liveGreen },
-  removeBtn:     { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(201,8,42,0.15)', borderRadius: 8 },
-  removeBtnText: { color: C.red, fontSize: 12, fontWeight: '700' },
-  pauseBtn:      { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1 },
-  pauseBtnOn:    { backgroundColor: 'rgba(34,197,94,0.12)', borderColor: 'rgba(34,197,94,0.4)' },
-  pauseBtnOff:   { backgroundColor: 'rgba(150,150,150,0.10)', borderColor: 'rgba(150,150,150,0.3)' },
-  pauseBtnText:  { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
-  switchRow:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 },
-  categoryRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderTopWidth: 1, borderColor: C.border },
-  rowLabel:      { fontSize: 14, color: C.textPrimary, fontWeight: '600' },
-  rowSub:        { fontSize: 12, color: C.textMuted, marginTop: 2 },
-  statusDot:     { width: 10, height: 10, borderRadius: 5 },
-  emptyHint:     { color: C.textMuted, fontSize: 13, fontStyle: 'italic', paddingVertical: 6 },
-  soundRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 11, paddingHorizontal: 6,
-    borderBottomWidth: 1, borderColor: C.border,
-  },
-  soundRowSelected:   { backgroundColor: 'rgba(255,107,0,0.07)', borderRadius: 8, borderBottomWidth: 0 },
-  soundLabel:         { flex: 1, fontSize: 15, color: C.textMuted, fontWeight: '600' },
-  soundLabelSelected: { color: C.textPrimary },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'flex-end' },
-  modalSheet: {
-    backgroundColor: C.card,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    borderWidth: 1, borderColor: C.border, height: '85%',
-  },
-  modalHeader: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 14,
-    borderBottomWidth: 1, borderColor: C.border,
-  },
-  modalTitle:  { fontSize: 16, fontWeight: '800', color: C.textPrimary },
-  backBtn:     { flexDirection: 'row', alignItems: 'center', gap: 4, width: 70 },
-  backBtnText: { color: C.accentBlue, fontSize: 14, fontWeight: '700' },
-  closeBtn:    { width: 70, alignItems: 'flex-end' },
-  pickerRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 10, gap: 10,
-  },
-  pickerRowText:  { fontSize: 15, color: C.textPrimary, fontWeight: '600', flex: 1 },
-  pickerRowSub:   { fontSize: 12, color: C.textMuted, marginTop: 2 },
-  pickerRowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  pickerRowAbbr:  { fontSize: 13, color: C.textMuted },
-  savedBadge:     { fontSize: 12, color: '#f5c518', fontWeight: '700' },
-  separator:      { height: 1, backgroundColor: C.border, marginLeft: 16 },
-  configArea:     { padding: 24 },
-  configTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
-  configTitle:    { fontSize: 20, fontWeight: '800', color: C.textPrimary },
-  configSub:      { fontSize: 13, color: C.textMuted, marginBottom: 8, lineHeight: 18 },
-  configSummary:  { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.bg, borderRadius: 8, padding: 10, marginBottom: 20 },
-  configSummaryText: { fontSize: 12, color: C.textMuted, flex: 1 },
-  confirmBtn:         { backgroundColor: C.blue, padding: 16, borderRadius: 14, alignItems: 'center' },
-  confirmBtnDisabled: { opacity: 0.5 },
-  confirmBtnText:     { color: '#fff', fontWeight: '800', fontSize: 15 },
-  cancelBtn:          { marginTop: 12, padding: 14, borderRadius: 14, alignItems: 'center' },
-  cancelBtnText:      { color: C.textMuted, fontWeight: '700', fontSize: 14 },
-  alertTypeRow: { flexDirection: 'row', gap: 10, marginTop: 10, marginBottom: 4 },
-  alertTypeBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 6, paddingVertical: 9, borderRadius: 10,
-    backgroundColor: C.bg, borderWidth: 1, borderColor: C.border,
-  },
-  alertTypeBtnActive:  { borderColor: C.red, backgroundColor: 'rgba(201,8,42,0.12)' },
-  alertTypeIcon:       { fontSize: 14 },
-  alertTypeText:       { fontSize: 12, fontWeight: '700', color: C.textMuted },
-  alertTypeTextActive: { color: C.red },
-  pauseAllBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    marginHorizontal: 16, marginBottom: 8, paddingVertical: 13, borderRadius: 14,
-    backgroundColor: '#C8102E',
-  },
-  pauseAllBtnResume: { backgroundColor: C.liveGreen },
-  pauseAllBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
-  radarLeagueRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  radarLeaguePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16,
-    backgroundColor: C.cardAlt, borderWidth: 1, borderColor: C.border,
-  },
-  radarLeaguePillActive: { backgroundColor: 'rgba(255,107,0,0.12)', borderColor: C.orange },
-  radarLeaguePillText: { fontSize: 13, fontWeight: '700', color: C.textMuted },
-  radarLeaguePillTextActive: { color: C.orange },
-  searchBar: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    marginHorizontal: 16, marginTop: 10, marginBottom: 6,
-    paddingHorizontal: 12, paddingVertical: 8,
-    backgroundColor: C.bg, borderRadius: 10, borderWidth: 1, borderColor: C.border,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: C.textPrimary, padding: 0 },
-  pickerLeagueScroll: { height: 44, flexGrow: 0, flexShrink: 0, marginBottom: 2 },
-  pickerLeaguePills: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 6, gap: 8 },
-  pickerLeaguePill: {
-    height: 30, paddingHorizontal: 14, borderRadius: 15,
-    backgroundColor: C.cardAlt, borderWidth: 1, borderColor: C.border,
-    flexShrink: 0, alignItems: 'center', justifyContent: 'center',
-  },
-  pickerLeaguePillActive: { backgroundColor: 'rgba(255,107,0,0.12)', borderColor: C.orange },
-  pickerLeaguePillText: { fontSize: 13, fontWeight: '700', color: C.textMuted, includeFontPadding: false, textAlignVertical: 'center', lineHeight: 16 },
-  pickerLeaguePillTextActive: { color: C.orange },
-  // Tab bar
-  favTabScroll: { height: 48, flexGrow: 0, flexShrink: 0 },
-  favTabPills: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
-  favTabPill: {
-    height: 32, paddingHorizontal: 12, borderRadius: 16,
-    backgroundColor: C.cardAlt, borderWidth: 1, borderColor: C.border,
-    flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 5,
-  },
-  favTabPillActive: { backgroundColor: 'rgba(255,107,0,0.14)', borderColor: C.orange },
-  favTabPillText: { fontSize: 13, fontWeight: '700', color: C.textMuted, includeFontPadding: false, lineHeight: 16 },
-  favTabPillTextActive: { color: C.orange },
-  // League row
-  leagueRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.borderMuted,
-  },
-  // Player badge
-  playerInitialBadge: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: C.cardAlt, borderWidth: 1, borderColor: C.border,
-    alignItems: 'center', justifyContent: 'center', marginRight: 2,
-  },
-  alertTypePill: {
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
-    borderWidth: 1, marginRight: 4,
-  },
-  alertTypePillText: { fontSize: 13 },
-  infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 32 },
-  infoBox:     { width: '100%', backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.border, padding: 28, alignItems: 'center' },
-  infoTitle:   { fontSize: 20, fontWeight: '900', color: C.textPrimary, letterSpacing: 0.5, marginBottom: 10 },
-  infoMessage: { fontSize: 14, color: C.textMuted, textAlign: 'center', lineHeight: 20, marginBottom: 28 },
-  infoOkBtn:   { width: '100%', paddingVertical: 14, borderRadius: 12, backgroundColor: 'rgba(255,107,0,0.15)', borderWidth: 1, borderColor: 'rgba(255,107,0,0.4)', alignItems: 'center' },
-  infoOkText:  { color: C.orange, fontWeight: '800', fontSize: 15 },
-});

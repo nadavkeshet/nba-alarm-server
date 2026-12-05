@@ -2,7 +2,15 @@ target-version = "py312"
 extend-exclude = ["scripts"]
 
 [lint]
-# Syntax errors (E9) plus all of Pyflakes (F): undefined names and invalid
-# comparisons that would crash at runtime, and unused imports and variables
-# so dead code can't build up again.
-select = ["E9", "F"]
+# - E9 and F (Pyflakes): syntax errors, undefined names and invalid
+#   comparisons that would crash at runtime, and unused imports and
+#   variables so dead code can't build up again.
+# - B (bugbear): likely bugs, such as mutable default arguments, loop
+#   closures, zip() that silently truncates, and lost exception context.
+# - UP (pyupgrade): modern syntax for the target Python, e.g. `X | None`
+#   instead of Optional[X], and datetime.UTC.
+# - C4, PIE: needless comprehensions, dict() calls and repeated calls.
+# - W: stray whitespace.
+# Not yet: E501 line length and I (import order). Import order can change
+# what runs first in modules with import-time side effects.
+select = ["E9", "F", "B", "UP", "C4", "PIE", "W"]

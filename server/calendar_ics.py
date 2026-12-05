@@ -5,7 +5,7 @@ No external deps. Renders a VCALENDAR of VEVENTs from normalized match dicts
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import country_flags
 
@@ -45,14 +45,14 @@ def _parse_utc(s: str | None) -> datetime | None:
         s2 = s.replace("Z", "+00:00")
         dt = datetime.fromisoformat(s2)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
     except Exception:
         return None
 
 
 def _ics_dt(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return dt.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _esc(text: str) -> str:
@@ -146,7 +146,7 @@ def _normalize(m: dict, lang: str = "en") -> dict | None:
 
 def build_calendar(matches: list[dict], *, cal_name: str = "Clutch Alarm", lang: str = "en") -> str:
     """Render a VCALENDAR string from normalized (soccer/basketball) match dicts."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     lines: list[str] = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",

@@ -56,23 +56,6 @@ def normalize_basketball_detail(raw: dict, *, player_id: str) -> dict:
     }
 
 
-def normalize_basketball_games(raw, *, limit: int = 10) -> list[dict]:
-    results = raw.get("results") if isinstance(raw, dict) else (raw or [])
-    out: list[dict] = []
-    for g in (results or [])[:limit]:
-        out.append({
-            "date": g.get("event_date"),
-            "opponent": g.get("opponent"),
-            "is_home": g.get("is_home"),
-            "min": g.get("minutes"),
-            "pts": g.get("points"),
-            "reb": g.get("rebounds"),
-            "ast": g.get("assists"),
-            "rating": g.get("rating"),
-        })
-    return out
-
-
 def normalize_soccer_detail(detail: dict, career: dict | None, *, player_id: str,
                             team_name: str | None,
                             current_team_id=None,

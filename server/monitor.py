@@ -17,7 +17,7 @@ import json
 import time
 import logging
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from i18n import (t_title, t_body_game, t_body_period_start, t_body_scoring,
                   t_body_early_pts, t_body_triple_double,
                   t_body_historic_scoring, t_body_historic_threes, t_body_quad)
@@ -270,7 +270,7 @@ _ALERT_DAY_ROLLOVER = timedelta(hours=8)
 
 def _alert_day() -> str:
     """Current alert day as YYYYMMDD (see _ALERT_DAY_ROLLOVER)."""
-    return (datetime.now(timezone.utc) - _ALERT_DAY_ROLLOVER).strftime("%Y%m%d")
+    return (datetime.now(UTC) - _ALERT_DAY_ROLLOVER).strftime("%Y%m%d")
 
 
 def _fire_once(key: str, token: str = "") -> bool:
@@ -349,7 +349,7 @@ def _register_player_alarm(
             "pts_threshold": pts_threshold,
             "alert_type":    alert_type,
             "status":        "scheduled",
-            "started_at":    datetime.now(timezone.utc).isoformat(),
+            "started_at":    datetime.now(UTC).isoformat(),
         }
         _player_stop_events[key] = stop
     return stop
@@ -524,7 +524,7 @@ def _fetch_player_stats(game_id: str, player_id: str) -> dict | None:
                 names = stats_group.get("names", [])
                 for entry in stats_group.get("athletes", []):
                     if str(entry.get("athlete", {}).get("id", "")) == str(player_id):
-                        return dict(zip(names, entry.get("stats", [])))
+                        return dict(zip(names, entry.get("stats", []), strict=False))
     except Exception as exc:
         log.warning("Player stats fetch failed: %s", exc)
     return None
@@ -817,7 +817,7 @@ def _wait_for_tipoff(
     if quarter == 0:
         start_time = _parse_nba_start_time(event)
         if start_time:
-            secs = (start_time - datetime.now(timezone.utc)).total_seconds() - 60
+            secs = (start_time - datetime.now(UTC)).total_seconds() - 60
             if secs > 0:
                 h, m = int(secs // 3600), int((secs % 3600) // 60)
                 log.info("Game starts in %dh %02dm. Sleeping until 1 min before tip-off...", h, m)
@@ -887,7 +887,7 @@ def start_player_monitoring_job(
             triggered  = True
             notif_body = f"[TEST] {t_body_early_pts(player_name, pts, quarter, game_name, _lang)}"
         elif condition == "triple_double" and _check_triple_double(pts, reb, ast, stl, blk):
-            hot        = [f"{c} {v}" for c, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk]) if v >= 9]
+            hot        = [f"{c} {v}" for c, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 9]
             triggered  = True
             notif_body = f"[TEST] {t_body_triple_double(player_name, ' / '.join(hot), game_name, _lang)}"
 
@@ -977,7 +977,7 @@ def start_player_monitoring_job(
                 notif_body = t_body_early_pts(player_name, pts, quarter, game_name, _lang)
             elif condition == "triple_double" and _check_triple_double(pts, reb, ast, stl, blk) \
                     and not (quarter >= 4 and _clock_minutes_remaining(event) <= 3):
-                hot        = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk]) if v >= 9]
+                hot        = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 9]
                 triggered  = True
                 title_key  = "triple_double"
                 notif_body = t_body_triple_double(player_name, ' / '.join(hot), game_name, _lang)
@@ -1176,7 +1176,7 @@ def _run_radar_tick_for_user(
                     athlete     = entry.get("athlete", {})
                     player_id   = str(athlete.get("id", ""))
                     player_name = athlete.get("displayName", "?")
-                    raw         = dict(zip(names, entry.get("stats", [])))
+                    raw         = dict(zip(names, entry.get("stats", []), strict=False))
 
                     pts    = int(raw.get("PTS",  0) or 0)
                     reb    = int(raw.get("REB",  0) or 0)
@@ -1221,7 +1221,7 @@ def _run_radar_tick_for_user(
                         clock_mins_td = _clock_minutes_remaining(event)
                         if td_watch and _check_triple_double(pts, reb, ast, stl, blk) \
                                 and not (quarter >= 4 and clock_mins_td <= 3):
-                            hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk]) if v >= 9]
+                            hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 9]
                             if _fire_once(f"{game_id}_{player_id}_triple_double", token):
                                 _send_push_notification(
                                     push_token=push_token,
@@ -1258,7 +1258,7 @@ def _run_radar_tick_for_user(
                         clock_mins_quad = _clock_minutes_remaining(event)
                         cats_at_8 = sum(1 for v in [pts, reb, ast, stl, blk] if v >= 8)
                         if cats_at_8 >= 4 and not (quarter >= 4 and clock_mins_quad <= 3):
-                            hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk]) if v >= 8]
+                            hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 8]
                             if _fire_once(f"{game_id}_{player_id}_quad", token):
                                 _send_push_notification(
                                     push_token=push_token,
@@ -1437,7 +1437,7 @@ _GAMES_CACHE_TTL: int = 10  # seconds
 
 def _eastern_today() -> str:
     """Current US Eastern date as YYYYMMDD string."""
-    return (datetime.now(timezone.utc) - timedelta(hours=5)).strftime("%Y%m%d")
+    return (datetime.now(UTC) - timedelta(hours=5)).strftime("%Y%m%d")
 
 
 def get_today_games() -> list[dict]:
