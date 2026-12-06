@@ -1011,6 +1011,7 @@ export default function ActiveScreen() {
             <Text style={styles.sectionTitle}>{t('active.trophy')}</Text>
             <TouchableOpacity
               disabled={trophies.length === 0}
+              hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
               onPress={() => showConfirm(t('ux.confirm.clearTrophiesMsg'), async () => {
                 await AsyncStorage.removeItem(TROPHY_KEY);
                 setTrophies([]);

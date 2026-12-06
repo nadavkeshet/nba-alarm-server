@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Tap } from './tap';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useTheme } from '../context/ThemeContext';
@@ -67,11 +68,10 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
     : '#6b8aad';
 
   return (
-    <TouchableOpacity
+    // Android's ripple on the row, instead of the whole row fading.
+    <Tap
       style={[styles.row, { borderBottomColor: colors.borderMuted }]}
       onPress={onRowTap}
-      activeOpacity={0.7}
-      accessibilityRole="button"
       accessibilityLabel={a11yLabel}
     >
       {/* Status column */}
@@ -137,7 +137,8 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
         <TouchableOpacity
           onPress={onBellTap}
           style={styles.bell}
-          hitSlop={8}
+          // 26 pt icon area + 12 each side: about the recommended 48.
+          hitSlop={12}
           accessibilityRole="button"
           accessibilityLabel={t('alarm.setAlarm')}
           accessibilityState={{ selected: hasAlarm }}
@@ -149,7 +150,7 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
           />
         </TouchableOpacity>
       )}
-    </TouchableOpacity>
+    </Tap>
   );
 });
 

@@ -551,7 +551,8 @@ const LeagueSection = React.memo(function LeagueSection({
         {onToggleStar && (
           <TouchableOpacity
             onPress={() => onToggleStar(group.leagueId)}
-            hitSlop={8}
+            // A 16 pt star: 16 each side makes it a 48 pt target.
+            hitSlop={16}
             accessibilityRole="button"
             accessibilityState={{ selected: isStarred }}
             accessibilityLabel={t(isStarred ? 'ux.a11y.unfollowLeague' : 'ux.a11y.followLeague', group.leagueLabel)}

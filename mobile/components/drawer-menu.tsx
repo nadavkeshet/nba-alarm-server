@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { Tap } from './tap';
 import { BorderWidth, FontSize, FontWeight, Spacing } from '../constants/tokens';
 
 const DRAWER_WIDTH = 280;
@@ -179,10 +180,10 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
 
           {/* Menu items */}
           {ITEMS.map(item => (
-            <TouchableOpacity key={item.label} style={styles.menuItem} onPress={item.onPress} activeOpacity={0.7}>
+            <Tap key={item.label} style={styles.menuItem} onPress={item.onPress}>
               <Ionicons name={item.icon} size={22} color={colors.textMuted} />
               <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>{item.label}</Text>
-            </TouchableOpacity>
+            </Tap>
           ))}
         </View>
       </Animated.View>
@@ -200,7 +201,7 @@ export function HamburgerButton() {
     <TouchableOpacity
       onPress={open}
       style={styles.hamburger}
-      hitSlop={8}
+      hitSlop={12}
       accessibilityRole="button"
       accessibilityLabel={t('ux.a11y.menu')}
     >
