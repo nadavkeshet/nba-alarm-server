@@ -216,8 +216,10 @@ def _tick() -> None:
         rows = session.query(_alarm_model).filter(
             _alarm_model.is_active.is_(True),
         ).all()
-        if not rows:
-            return
+        # No early return when there is no alarm row: followed teams and
+        # competitions, player favorites, historic moments and pre-match
+        # reminders below don't live in this table, and used to go silent
+        # whenever nobody had a per-match football alarm.
         # Snapshot to plain dicts so we can close the session before doing network I/O
         alarms = [
             {
