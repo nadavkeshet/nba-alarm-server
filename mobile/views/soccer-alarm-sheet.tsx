@@ -15,6 +15,7 @@ import Slider from '@react-native-community/slider';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { friendlyError } from '../utils/errors';
+import * as Haptics from 'expo-haptics';
 import { BasketballToggle } from '../components/basketball-toggle';
 import { LeagueCatalog } from '../services/league-catalog';
 import { createAlarm, getLineups, getTeamSquad } from '../services/soccer-service';
@@ -271,8 +272,10 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
         });
       }
 
+      // Same as the basketball sheet: a success buzz, "Saved!" for a moment, then close.
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setDidSave(true);
-      setTimeout(onClose, 800);
+      setTimeout(onClose, 900);
     } catch (e: unknown) {
       setSaveError(friendlyError(e, t));
     } finally {

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -46,6 +46,8 @@ interface Props {
 }
 
 const ALARM_CHANNEL = 'classic_alarm';
+/** How long "Saved!" stays on the button before the sheet closes (same as football). */
+const SAVED_CLOSE_MS = 900;
 
 export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClose, onAlarmSet }: Props) {
   const { colors: C } = useTheme();
@@ -58,6 +60,10 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
   const [alertType, setAlertType]         = useState<'alarm' | 'silent'>('alarm');
   const [saving, setSaving]               = useState(false);
   const [saveError, setSaveError]         = useState<string | null>(null);
+  const [didSave, setDidSave]             = useState(false);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Don't let a pending auto-close fire after the sheet is gone.
+  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
 
   // ── Game alarm state ────────────────────────────────────────────────────────
   const [noCondition, setNoCondition]     = useState(false);
@@ -133,11 +139,21 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     setTdWatchEnabled(false);
     setSaving(false);
     setSaveError(null);
+    setDidSave(false);
+    if (savedTimer.current) { clearTimeout(savedTimer.current); savedTimer.current = null; }
   };
 
   const handleClose = () => {
     resetState();
     onClose();
+  };
+
+  // Show "Saved!" on the button for a moment, then close, as the football
+  // sheet does, so the user sees the alarm was set before the sheet goes.
+  const showSavedThenClose = () => {
+    setSaving(false);
+    setDidSave(true);
+    savedTimer.current = setTimeout(handleClose, SAVED_CLOSE_MS);
   };
 
   // ── Game alarm submit ───────────────────────────────────────────────────────
@@ -164,7 +180,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
       if (resp.ok) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         onAlarmSet?.();
-        handleClose();
+        showSavedThenClose();
       } else {
         const msg = await resp.text().catch(() => '');
         setSaveError(friendlyError(`HTTP ${resp.status} ${msg}`, t));
@@ -216,7 +232,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onAlarmSet?.();
-      handleClose();
+      showSavedThenClose();
     } catch (e: unknown) {
       setSaveError(friendlyError(e, t));
       setSaving(false);
@@ -353,10 +369,14 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                 )}
 
                 {saveError && <Text style={styles.saveError}>{saveError}</Text>}
-                <TouchableOpacity style={[styles.setBtn, saving && styles.setBtnDisabled]} onPress={handleSetGameAlarm} disabled={saving}>
+                <TouchableOpacity
+                  style={[styles.setBtn, didSave && styles.setBtnSaved, saving && styles.setBtnDisabled]}
+                  onPress={handleSetGameAlarm}
+                  disabled={saving || didSave}
+                >
                   {saving
                     ? <ActivityIndicator color="#fff" />
-                    : <Text style={styles.setBtnText}>{t('alarm.setAlarm')}</Text>
+                    : <Text style={styles.setBtnText}>{didSave ? t('soccer.alarm.saved') : t('alarm.setAlarm')}</Text>
                   }
                 </TouchableOpacity>
               </>
@@ -498,10 +518,14 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                     </View>
 
                     {saveError && <Text style={styles.saveError}>{saveError}</Text>}
-                    <TouchableOpacity style={[styles.setBtn, saving && styles.setBtnDisabled]} onPress={handleSetPlayerAlarm} disabled={saving}>
+                    <TouchableOpacity
+                      style={[styles.setBtn, didSave && styles.setBtnSaved, saving && styles.setBtnDisabled]}
+                      onPress={handleSetPlayerAlarm}
+                      disabled={saving || didSave}
+                    >
                       {saving
                         ? <ActivityIndicator color="#fff" />
-                        : <Text style={styles.setBtnText}>{t('alarm.setAlarm')}</Text>
+                        : <Text style={styles.setBtnText}>{didSave ? t('soccer.alarm.saved') : t('alarm.setAlarm')}</Text>
                       }
                     </TouchableOpacity>
                   </>
@@ -604,6 +628,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     alignItems: 'center', marginTop: 4,
   },
   setBtnDisabled: { opacity: 0.6 },
+  setBtnSaved: { backgroundColor: C.liveGreen },
   setBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   saveError: { color: C.red, fontSize: 12, textAlign: 'center', marginBottom: 8, marginTop: 4 },
 
