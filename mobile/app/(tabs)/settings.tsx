@@ -8,6 +8,7 @@ import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme, type AppColors } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { friendlyError } from '../../utils/errors';
 import {
   AppState,
   Clipboard,
@@ -106,10 +107,8 @@ export default function SettingsScreen() {
         setPreviewingSound(id);
       }
       setPendingSound(id);
-    } catch (e: any) {
-      const msg = e?.message ?? String(e);
-      console.error('AlarmChannel error:', msg);
-      setPreviewError(msg);
+    } catch (e: unknown) {
+      setPreviewError(friendlyError(e, t));
       setPendingSound(id);
     }
   };
@@ -245,8 +244,8 @@ export default function SettingsScreen() {
           ))}
 
           {previewError && (
-            <Text style={{ color: '#FF6B00', fontSize: 11, marginBottom: 8, fontFamily: 'monospace' }}>
-              ⚠️ {previewError}
+            <Text style={{ color: '#FF6B00', fontSize: 12, marginBottom: 8 }}>
+              {previewError}
             </Text>
           )}
           <TouchableOpacity

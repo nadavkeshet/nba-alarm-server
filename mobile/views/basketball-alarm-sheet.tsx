@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme, type AppColors } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { friendlyError } from '../utils/errors';
 import { BasketballToggle } from '../components/basketball-toggle';
 import { TeamBadge } from '../components/TeamBadge';
 import { apiGet, apiPostJson } from '../services/api';
@@ -145,7 +146,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     setSaveError(null);
     try {
       const token = await AsyncStorage.getItem(FCM_TOKEN_KEY).catch(() => null);
-      if (!token) { setSaveError('Push token unavailable. Restart the app.'); setSaving(false); return; }
+      if (!token) { setSaveError(t('ux.err.noToken')); setSaving(false); return; }
       const resp = await apiPostJson('/start-alarm', {
         game_id:         game.id,
         game_name:       `${game.awayTeam} at ${game.homeTeam}`,
@@ -166,11 +167,11 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
         handleClose();
       } else {
         const msg = await resp.text().catch(() => '');
-        setSaveError(msg || `Server error ${resp.status}`);
+        setSaveError(friendlyError(`HTTP ${resp.status} ${msg}`, t));
         setSaving(false);
       }
-    } catch (e: any) {
-      setSaveError(e?.message ?? 'Could not reach server');
+    } catch (e: unknown) {
+      setSaveError(friendlyError(e, t));
       setSaving(false);
     }
   };
@@ -183,7 +184,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     setSaveError(null);
     try {
       const token = await AsyncStorage.getItem(FCM_TOKEN_KEY).catch(() => null);
-      if (!token) { setSaveError('Push token unavailable. Restart the app.'); setSaving(false); return; }
+      if (!token) { setSaveError(t('ux.err.noToken')); setSaving(false); return; }
 
       const conditions: Array<{ condition: string; pts_threshold: number; quarter_deadline: number }> = [];
       if (ptsGoalEnabled) conditions.push({ condition: 'pts_goal', pts_threshold: ptsGoalThreshold, quarter_deadline: 0 });
@@ -209,15 +210,15 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
       const failed = results.find(r => !r.ok);
       if (failed) {
         const msg = await failed.text().catch(() => '');
-        setSaveError(msg || `Server error ${failed.status}`);
+        setSaveError(friendlyError(`HTTP ${failed.status} ${msg}`, t));
         setSaving(false);
         return;
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onAlarmSet?.();
       handleClose();
-    } catch (e: any) {
-      setSaveError(e?.message ?? 'Could not reach server');
+    } catch (e: unknown) {
+      setSaveError(friendlyError(e, t));
       setSaving(false);
     }
   };

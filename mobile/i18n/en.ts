@@ -455,4 +455,10 @@ export const en = {
   'ux.crash.retry':  'Try again',
   'ux.crash.copy':   'Copy details',
   'ux.crash.copied': 'Copied',
+
+  // Error messages
+  'ux.err.offline': 'No internet connection. Check your connection and try again.',
+  'ux.err.generic': 'Something went wrong. Please try again.',
+  'ux.err.title':   'Save failed',
+  'ux.err.noToken': 'Push token unavailable. Restart the app.',
 };

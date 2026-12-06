@@ -455,4 +455,10 @@ export const he = {
   'ux.crash.retry':  'נסה שוב',
   'ux.crash.copy':   'העתק פרטים',
   'ux.crash.copied': 'הועתק',
+
+  // Error messages
+  'ux.err.offline': 'אין חיבור לאינטרנט. בדוק את החיבור ונסה שוב.',
+  'ux.err.generic': 'משהו השתבש. נסה שוב.',
+  'ux.err.title':   'השמירה לא הצליחה',
+  'ux.err.noToken': 'לא התקבל מזהה התראות למכשיר. הפעל מחדש את האפליקציה.',
 };

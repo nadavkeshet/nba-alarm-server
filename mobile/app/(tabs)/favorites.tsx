@@ -6,6 +6,7 @@ import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-k
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { friendlyError } from '../../utils/errors';
 import {
   ActivityIndicator,
   FlatList,
@@ -458,7 +459,7 @@ export default function FavoritesScreen() {
       const resp = await apiPostJson('/settings/teams', { ...payload, user_token: userToken });
       if (!resp.ok) {
         const msg = await resp.text().catch(() => '');
-        showInfo('Save failed', msg || `Server error ${resp.status}`);
+        showInfo(t('ux.err.title'), friendlyError(`HTTP ${resp.status} ${msg}`, t));
         setSaving(false);
         return;
       }
@@ -470,8 +471,8 @@ export default function FavoritesScreen() {
         ...prev,
         [payload.team_id]: { max_diff: payload.max_diff, start_quarter: String(payload.start_quarter), alert_type: payload.alert_type, broadcast_only: payload.broadcast_only ?? false, notify_at_start: payload.notify_at_start ?? false },
       }));
-    } catch (e: any) {
-      showInfo('Save failed', e?.message ?? 'Could not reach server');
+    } catch (e: unknown) {
+      showInfo(t('ux.err.title'), friendlyError(e, t));
     } finally { setSaving(false); }
   };
 
@@ -578,7 +579,7 @@ export default function FavoritesScreen() {
       const resp = await apiPostJson('/settings/players', payload);
       if (!resp.ok) {
         const msg = await resp.text().catch(() => '');
-        showInfo('Save failed', msg || `Server error ${resp.status}`);
+        showInfo(t('ux.err.title'), friendlyError(`HTTP ${resp.status} ${msg}`, t));
         setSaving(false);
         return;
       }
@@ -587,7 +588,7 @@ export default function FavoritesScreen() {
       if (verifyResp.ok) {
         const verified = await verifyResp.json();
         if (!verified.FavoritePlayers?.[pickedPlayer.id]) {
-          showInfo(t('settings.notReady'), 'Save failed — server error. Try again in a moment.');
+          showInfo(t('ux.err.title'), t('ux.err.generic'));
           setSaving(false);
           return;
         }
@@ -622,8 +623,8 @@ export default function FavoritesScreen() {
       }));
       signal('Favorite.Player.Added', { mode: newPlayerAlertType, totalPts: String(payload.total_pts ?? 0), earlyPts: String(payload.early_pts ?? 0), tripleDbl: String(payload.td_watch) });
       closePlayerModal();
-    } catch (e: any) {
-      showInfo('Save failed', e?.message ?? 'Could not reach server');
+    } catch (e: unknown) {
+      showInfo(t('ux.err.title'), friendlyError(e, t));
     } finally { setSaving(false); }
   };
 

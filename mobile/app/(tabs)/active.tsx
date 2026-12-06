@@ -6,6 +6,7 @@ import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme, type AppColors } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { friendlyError } from '../../utils/errors';
 import {
   Animated,
   InteractionManager,
@@ -404,7 +405,7 @@ export default function ActiveScreen() {
     try {
       const token = await resolveToken();
       if (!token) {
-        if (!dataLoadedRef.current) setError('Push token unavailable. Please restart the app.');
+        if (!dataLoadedRef.current) setError(t('ux.err.noToken'));
         return;
       }
       const resp = await apiGet(`/active-monitors?user_token=${encodeURIComponent(token)}`);
@@ -433,12 +434,12 @@ export default function ActiveScreen() {
         .then(favs => setSoccerFavs({ teams: favs.teams, players: favs.players }))
         .catch(() => {});
     } catch (e: any) {
-      if (!dataLoadedRef.current) setError(e?.message ?? 'Failed to load. Check your connection.');
+      if (!dataLoadedRef.current) setError(friendlyError(e, t));
     } finally {
       dataLoadedRef.current = true;
       setLoading(false);
     }
-  }, [resolveToken]);
+  }, [resolveToken, t]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

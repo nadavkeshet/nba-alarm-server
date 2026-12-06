@@ -14,6 +14,7 @@ import Slider from '@react-native-community/slider';
 
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { friendlyError } from '../utils/errors';
 import { BasketballToggle } from '../components/basketball-toggle';
 import { LeagueCatalog } from '../services/league-catalog';
 import { createAlarm, getLineups, getTeamSquad } from '../services/soccer-service';
@@ -210,7 +211,7 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
     setIsSaving(true);
     try {
       const userToken = await AsyncStorage.getItem(FCM_TOKEN_KEY);
-      if (!userToken) throw new Error('No token');
+      if (!userToken) { setSaveError(t('ux.err.noToken')); return; }
 
       const matchName = `${match.home.name} vs ${match.away.name}`;
 
@@ -272,8 +273,8 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
 
       setDidSave(true);
       setTimeout(onClose, 800);
-    } catch (e: any) {
-      setSaveError(e.message ?? t('alarm.serverError'));
+    } catch (e: unknown) {
+      setSaveError(friendlyError(e, t));
     } finally {
       setIsSaving(false);
     }

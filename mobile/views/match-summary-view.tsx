@@ -15,6 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { friendlyError } from '../utils/errors';
 import { getMatchDetail, getDramaScore, getDramaTimeline, getLineups } from '../services/soccer-service';
 import { LeagueCatalog } from '../services/league-catalog';
 import { DramaMeter } from '../components/drama-meter';
@@ -168,7 +169,7 @@ export function MatchSummaryView({ match, visible, onClose, onSetAlarm }: Props)
           AsyncStorage.setItem(_DETAIL_STORE(match.id), JSON.stringify(entry)).catch(() => {});
         }
       } catch (e: unknown) {
-        setError(e instanceof Error ? e.message : 'Unknown error');
+        setError(friendlyError(e, t));
       }
       setLoading(false);
     })();
@@ -332,7 +333,7 @@ export function MatchSummaryView({ match, visible, onClose, onSetAlarm }: Props)
                   _detailCache.delete(match.id);
                   getMatchDetail(match.id)
                     .then(d => { _detailCache.set(match.id, { data: d, ts: Date.now() }); setDetail(d); setError(null); })
-                    .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Error'))
+                    .catch((e: unknown) => setError(friendlyError(e, t)))
                     .finally(() => setLoading(false));
                 }}
               >
