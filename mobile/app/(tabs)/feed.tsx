@@ -25,6 +25,7 @@ import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { RefreshBar } from '../../components/refresh-bar';
 import { CompactMatchRow } from '../../components/compact-match-row';
+import { SkeletonMatchList } from '../../components/skeleton-card';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
 import { WC2026_SEARCH_TEAMS, WC2026_TEAMS } from '../../data/wc2026-teams';
@@ -534,9 +535,7 @@ export default function FeedScreen() {
       <RefreshBar visible={bgRefreshing} />
 
       {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.orange} size="large" />
-        </View>
+        <SkeletonMatchList />
       ) : !hasAnyFavorite ? (
         <EmptyFavoritesState colors={colors} t={t} onSearch={() => setSearchVisible(true)} />
       ) : dateGroups.length === 0 ? (

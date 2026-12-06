@@ -17,6 +17,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { CompactMatchRow } from '../../components/compact-match-row';
+import { SkeletonMatchList } from '../../components/skeleton-card';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
 import {
@@ -351,9 +352,7 @@ export default function SportsScreen() {
 
       {/* Content */}
       {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.orange} size="large" />
-        </View>
+        <SkeletonMatchList sections={3} />
       ) : visibleGroups.length === 0 ? (
         <View style={styles.centered}>
           <Text style={[styles.emptyText, { color: colors.textMuted }]}>

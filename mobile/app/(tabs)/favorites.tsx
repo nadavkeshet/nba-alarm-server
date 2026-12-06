@@ -67,6 +67,7 @@ import type {
 import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SoccerTeamLogo } from '../../components/favorites/parts';
 import { SoccerCriteriaEditor } from '../../components/favorites/SoccerCriteriaEditor';
 import { makeStyles } from '../../components/favorites/styles';
+import { SkeletonAlarmCard } from '../../components/skeleton-card';
 import { qFromLabel, qName } from '../../utils/quarters';
 import { ConfirmDialog, type ConfirmRequest } from '../../components/confirm-dialog';
 
@@ -962,9 +963,18 @@ export default function FavoritesScreen() {
   const allPaused = hasFavs && allFavs.every(f => f.paused);
 
   if (loading) {
+    // The same header as below, with placeholder rows under it, so the screen
+    // doesn't open on a bare spinner and then jump.
     return (
-      <SafeAreaView style={styles.container}>
-        <ActivityIndicator size="large" color={C.accentBlue} style={{ flex: 1 }} />
+      <SafeAreaView style={[styles.container, { backgroundColor: C.bg }]}>
+        <View style={[styles.header, { borderBottomColor: C.border }]}>
+          <HamburgerButton />
+          <Text style={[styles.headerTitle, { color: C.textPrimary }]}>{t('fav.title')}</Text>
+          <View style={{ width: 44 }} />
+        </View>
+        <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+          {[0, 1, 2, 3].map(i => <SkeletonAlarmCard key={i} />)}
+        </View>
       </SafeAreaView>
     );
   }
