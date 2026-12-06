@@ -561,4 +561,9 @@ export const he = {
   'ux.confirm.clearTrophies':    'לנקות את חדר הגביעים?',
   'ux.confirm.clearTrophiesMsg': 'ההתראות שצלצלו יוסרו מהרשימה.',
   'ux.confirm.clear':            'נקה',
+
+  // Battery warning
+  'ux.battery.title':  'ההתראות עלולות להגיע באיחור',
+  'ux.battery.body':   'אנדרואיד עלול להגביל את Clutch Alarm ברקע, ואז התראה עלולה להגיע באיחור. אפשר שימוש בסוללה ללא הגבלה כדי שההתראות יצלצלו בזמן.',
+  'ux.battery.button': 'אפשר בהגדרות',
 };

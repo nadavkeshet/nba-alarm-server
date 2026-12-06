@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import notifee, { AuthorizationStatus } from '@notifee/react-native';
 import * as IntentLauncher from 'expo-intent-launcher';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   Modal,
   Platform,
   ScrollView,
@@ -13,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { signal } from '../utils/telemetry';
+import { openBatterySettings } from './battery-card';
 import { useTheme, type AppColors } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -74,6 +76,24 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
   const markDone = (id: string) =>
     setDone(prev => ({ ...prev, [id]: true }));
 
+  // Tick the notification and battery steps from the phone's real state, and
+  // check again whenever the user comes back from system settings. Opening
+  // the settings screen alone used to count as done.
+  const refreshStatus = useCallback(() => {
+    notifee.getNotificationSettings()
+      .then(s => setDone(prev => ({ ...prev, notifications: s.authorizationStatus >= AuthorizationStatus.AUTHORIZED })))
+      .catch(() => {});
+    notifee.isBatteryOptimizationEnabled()
+      .then(optimized => setDone(prev => ({ ...prev, battery: !optimized })))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!visible) return;
+    refreshStatus();
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') refreshStatus(); });
+    return () => sub.remove();
+  }, [visible, refreshStatus]);
+
   const steps: Step[] = [
     {
       id:       'notifications',
@@ -85,6 +105,10 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
         const settings = await notifee.requestPermission();
         if (settings.authorizationStatus >= AuthorizationStatus.AUTHORIZED) {
           markDone('notifications');
+        } else {
+          // Once denied, Android no longer shows the prompt: open the app's
+          // notification settings instead of doing nothing.
+          await notifee.openNotificationSettings().catch(() => {});
         }
       },
     },
@@ -95,11 +119,8 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
       desc:     t('ux.onb.battery.desc'),
       btnLabel: t('ux.onb.openSettings'),
       onPress:  async () => {
-        await IntentLauncher.startActivityAsync(
-          'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
-          { data: `package:${APP_PACKAGE}` },
-        );
-        markDone('battery');
+        await openBatterySettings();
+        refreshStatus();
       },
     },
     {

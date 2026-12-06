@@ -561,4 +561,9 @@ export const en = {
   'ux.confirm.clearTrophies':    'Clear the Trophy Room?',
   'ux.confirm.clearTrophiesMsg': 'The alarms that fired will be removed from this list.',
   'ux.confirm.clear':            'Clear',
+
+  // Battery warning
+  'ux.battery.title':  'Alarms may arrive late',
+  'ux.battery.body':   'Android may hold Clutch Alarm back in the background, so an alarm can arrive late. Allow unrestricted battery use so alarms ring on time.',
+  'ux.battery.button': 'Allow in settings',
 };

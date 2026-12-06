@@ -27,6 +27,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { signal } from '../../utils/telemetry';
 import { WelcomeGuide } from '../../components/welcome-guide';
 import { HamburgerButton } from '../../components/drawer-menu';
+import { BatteryWarningCard } from '../../components/battery-card';
 
 // ─── Sound definitions ────────────────────────────────────────────────────────
 
@@ -144,6 +145,9 @@ export default function SettingsScreen() {
         contentContainerStyle={{ paddingBottom: 48 }}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Shown only while Android may hold the app back in the background. */}
+        <BatteryWarningCard />
+
         {/* ── Appearance ────────────────────────────────────────────── */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{t('settings.appearance')}</Text>

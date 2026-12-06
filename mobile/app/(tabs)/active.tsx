@@ -8,6 +8,7 @@ import { useTheme, type AppColors } from '../../context/ThemeContext';
 import { useLanguage, type TFunc } from '../../context/LanguageContext';
 import { friendlyError } from '../../utils/errors';
 import { ConfirmDialog, type ConfirmRequest } from '../../components/confirm-dialog';
+import { BatteryWarningCard } from '../../components/battery-card';
 import {
   Animated,
   InteractionManager,
@@ -629,6 +630,8 @@ export default function ActiveScreen() {
           />
         }
       >
+        {/* Shown only while Android may hold the app back in the background. */}
+        <BatteryWarningCard />
 
         {/* ── Game Alarms ─────────────────────────────────────────────────── */}
         <View style={styles.section}>
