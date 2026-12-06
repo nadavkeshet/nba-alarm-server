@@ -553,4 +553,12 @@ export const he = {
   'ux.onb.dnd.desc':      'מאפשר להתראות מסוג צלצול לעקוף את מצב "נא לא להפריע".',
   'ux.onb.samsung':       'במכשירי סמסונג: היכנס גם להגדרות > יישומים > Clutch Alarm > סוללה ובחר "ללא הגבלה", וודא שהאפליקציה לא מופיעה ברשימת "יישומים במצב שינה".',
   'ux.onb.done':          'הכול מוכן, בוא נתחיל',
+
+  // Confirms and failure notices
+  'ux.err.notSaved':             'השינוי לא נשמר',
+  'ux.confirm.removeFavTitle':   'להסיר מהמועדפים?',
+  'ux.confirm.removeFav':        'להפסיק לעקוב אחרי {0}? הגדרות ההתראות יימחקו.',
+  'ux.confirm.clearTrophies':    'לנקות את חדר הגביעים?',
+  'ux.confirm.clearTrophiesMsg': 'ההתראות שצלצלו יוסרו מהרשימה.',
+  'ux.confirm.clear':            'נקה',
 };

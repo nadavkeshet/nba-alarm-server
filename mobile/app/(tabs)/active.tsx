@@ -7,10 +7,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTheme, type AppColors } from '../../context/ThemeContext';
 import { useLanguage, type TFunc } from '../../context/LanguageContext';
 import { friendlyError } from '../../utils/errors';
+import { ConfirmDialog, type ConfirmRequest } from '../../components/confirm-dialog';
 import {
   Animated,
   InteractionManager,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -292,17 +292,18 @@ export default function ActiveScreen() {
   // skeleton on subsequent tab-focus refreshes (stale-while-revalidate)
   const dataLoadedRef             = useRef(false);
 
-  // Custom confirm modal (replaces system Alert for deletions)
-  const [confirmModal, setConfirmModal] = useState<{
-    visible: boolean;
-    message: string;
-    onConfirm: () => void;
-  }>({ visible: false, message: '', onConfirm: () => {} });
-
-  const showConfirm = (message: string, onConfirm: () => void) =>
-    setConfirmModal({ visible: true, message, onConfirm });
-  const hideConfirm = () =>
-    setConfirmModal(prev => ({ ...prev, visible: false }));
+  // One dialog for every delete confirm, and for the notice when a delete or
+  // a change didn't go through (it used to fail silently).
+  const [dialog, setDialog] = useState<ConfirmRequest | null>(null);
+  const showConfirm = useCallback(
+    (message: string, onConfirm: () => void, title?: string, confirmLabel?: string) =>
+      setDialog({ title: title ?? t('active.removeAlert'), message, onConfirm, confirmLabel }),
+    [t],
+  );
+  const showFailure = useCallback(
+    (e: unknown) => setDialog({ title: t('ux.err.notSaved'), message: friendlyError(e, t) }),
+    [t],
+  );
 
   const resolveToken = useCallback(async (): Promise<string | null> => {
     if (tokenRef.current) return tokenRef.current;
@@ -329,32 +330,47 @@ export default function ActiveScreen() {
     const endpoint = type === 'players'
       ? `/settings/players/${id}/pause`
       : `/settings/teams/${id}/pause`;
-    await apiPostJson(endpoint, { user_token: token, paused: next });
-    setData(prev => {
+    const applyPaused = (paused: boolean) => setData(prev => {
       if (!prev) return prev;
       if (type === 'players') {
         return {
           ...prev,
           favorite_players: {
             ...prev.favorite_players,
-            [id]: { ...prev.favorite_players[id], paused: next },
+            [id]: { ...prev.favorite_players[id], paused },
           },
         };
       }
       return {
         ...prev,
-        favorite_teams: prev.favorite_teams.map(t => t.team_id === id ? { ...t, paused: next } : t),
+        favorite_teams: prev.favorite_teams.map(t => t.team_id === id ? { ...t, paused } : t),
       };
     });
-  }, [resolveToken]);
+    // Flip it on screen at once, and flip it back if the server says no.
+    applyPaused(next);
+    try {
+      const resp = await apiPostJson(endpoint, { user_token: token, paused: next });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    } catch (e) {
+      applyPaused(currentPaused);
+      showFailure(e);
+    }
+  }, [resolveToken, showFailure]);
 
-  const removeSoccerFavTeam = useCallback(async (teamId: string) => {
-    const token = await resolveToken();
-    if (!token) return;
-    setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.filter(t => t.team_id !== teamId) } : prev);
-    await deleteSoccerFavTeam(teamId, token).catch(() => {});
-    await unfollowTeam(teamId).catch(() => {});
-  }, [resolveToken]);
+  const removeSoccerFavTeam = useCallback((teamId: string, name: string) => {
+    showConfirm(t('ux.confirm.removeFav', name), async () => {
+      const token = await resolveToken();
+      if (!token) return;
+      try {
+        await deleteSoccerFavTeam(teamId, token);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.filter(t => t.team_id !== teamId) } : prev);
+      await unfollowTeam(teamId).catch(() => {});
+    }, t('ux.confirm.removeFavTitle'), t('settings.remove'));
+  }, [resolveToken, showConfirm, showFailure, t]);
 
   // Store received FCM alarm notifications in AsyncStorage for Trophy Room
   useEffect(() => {
@@ -454,9 +470,11 @@ export default function ActiveScreen() {
       try {
         await deleteSoccerAlarm(alarm.id, token);
         setSoccerAlarms(prev => prev.filter(a => a.id !== alarm.id));
-      } catch {}
+      } catch (e) {
+        showFailure(e);
+      }
     });
-  }, [resolveToken, t]);
+  }, [resolveToken, showConfirm, showFailure, t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -513,8 +531,11 @@ export default function ActiveScreen() {
       const token = tokenRef.current;
       const param = token ? `?user_token=${encodeURIComponent(token)}` : '';
       apiDelete(`/active-monitors/game/${alarm.game_id}${param}`)
-        .then(() => load())
-        .catch(e => console.error('Cancel game alarm error:', e));
+        .then(resp => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return load();
+        })
+        .catch(showFailure);
     });
   };
 
@@ -525,8 +546,11 @@ export default function ActiveScreen() {
       const param = token ? `?user_token=${encodeURIComponent(token)}` : '';
       // A single DELETE cancels all condition threads for this player on the server
       apiDelete(`/active-monitors/player/${first.player_id}${param}`)
-        .then(() => load())
-        .catch(e => console.error('Cancel player alarm error:', e));
+        .then(resp => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return load();
+        })
+        .catch(showFailure);
     });
   };
 
@@ -537,13 +561,13 @@ export default function ActiveScreen() {
       const path = `/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`;
       try {
         const resp = await apiDelete(path);
-        if (!resp.ok) return;
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         setData(prev => prev ? {
           ...prev,
           db_alarms: prev.db_alarms.filter(a => a.alarm_id !== alarm.alarm_id),
         } : prev);
-      } catch {
-        console.error('Delete failed — could not reach server');
+      } catch (e) {
+        showFailure(e);
       }
     });
   };
@@ -759,9 +783,18 @@ export default function ActiveScreen() {
                     showConfirm(t('active.deletePlayer', group[0].target_name || ''), async () => {
                       const token = tokenRef.current;
                       if (!token) return;
-                      await Promise.all(group.map(alarm =>
-                        apiDelete(`/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`)
-                      ));
+                      try {
+                        const results = await Promise.all(group.map(alarm =>
+                          apiDelete(`/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`)
+                        ));
+                        const failed = results.find(r => !r.ok);
+                        if (failed) throw new Error(`HTTP ${failed.status}`);
+                      } catch (e) {
+                        // Some may have gone: reload to show what is really left.
+                        showFailure(e);
+                        load();
+                        return;
+                      }
                       setData(prev => prev ? {
                         ...prev,
                         db_alarms: prev.db_alarms.filter(a => !group.some(g => g.alarm_id === a.alarm_id)),
@@ -901,7 +934,7 @@ export default function ActiveScreen() {
                     </Text>
                   </View>
                   <TouchableOpacity
-                    onPress={() => removeSoccerFavTeam(team.team_id)}
+                    onPress={() => removeSoccerFavTeam(team.team_id, team.team_name ?? team.team_id)}
                     style={styles.deleteBtn}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
@@ -958,12 +991,13 @@ export default function ActiveScreen() {
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>{t('active.trophy')}</Text>
             <TouchableOpacity
-              onPress={async () => {
+              disabled={trophies.length === 0}
+              onPress={() => showConfirm(t('ux.confirm.clearTrophiesMsg'), async () => {
                 await AsyncStorage.removeItem(TROPHY_KEY);
                 setTrophies([]);
-              }}
+              }, t('ux.confirm.clearTrophies'), t('ux.confirm.clear'))}
             >
-              <Text style={{ color: C.textMuted, fontSize: 11, fontWeight: '700' }}>{t('active.clear')}</Text>
+              <Text style={{ color: C.textMuted, fontSize: 11, fontWeight: '700', opacity: trophies.length === 0 ? 0.4 : 1 }}>{t('active.clear')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -994,31 +1028,8 @@ export default function ActiveScreen() {
 
       </ScrollView>
 
-      {/* ── Custom Delete Confirmation Modal ───────────────────────── */}
-      <Modal
-        visible={confirmModal.visible}
-        transparent
-        animationType="fade"
-        onRequestClose={hideConfirm}
-      >
-        <View style={styles.confirmOverlay}>
-          <View style={styles.confirmBox}>
-            <Text style={styles.confirmTitle}>{t('active.removeAlert')}</Text>
-            <Text style={styles.confirmMessage}>{confirmModal.message}</Text>
-            <View style={styles.confirmButtons}>
-              <TouchableOpacity style={styles.confirmCancelBtn} onPress={hideConfirm}>
-                <Text style={styles.confirmCancelText}>{t('active.keep')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.confirmDeleteBtn}
-                onPress={() => { hideConfirm(); confirmModal.onConfirm(); }}
-              >
-                <Text style={styles.confirmDeleteText}>{t('active.delete')}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* ── Delete confirm / failure notice ───────────────────────── */}
+      <ConfirmDialog request={dialog} onDismiss={() => setDialog(null)} />
 
     </SafeAreaView>
   );
@@ -1147,41 +1158,4 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     borderWidth: 1, borderColor: 'rgba(255,107,0,0.3)',
   },
   refreshBtnText: { color: C.orange, fontWeight: '800', fontSize: 14, letterSpacing: 1 },
-
-  // ── Confirm Modal ──────────────────────────────────────────────────
-  confirmOverlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.7)',
-    alignItems: 'center', justifyContent: 'center',
-    padding: 32,
-  },
-  confirmBox: {
-    width: '100%', backgroundColor: C.card,
-    borderRadius: 20, borderWidth: 1, borderColor: C.border,
-    padding: 28, alignItems: 'center',
-  },
-  confirmTitle: {
-    fontSize: 20, fontWeight: '900', color: C.textPrimary,
-    letterSpacing: 0.5, marginBottom: 10,
-  },
-  confirmMessage: {
-    fontSize: 14, color: C.textMuted, textAlign: 'center',
-    lineHeight: 20, marginBottom: 28,
-  },
-  confirmButtons: {
-    flexDirection: 'row', gap: 12, width: '100%',
-  },
-  confirmCancelBtn: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
-    backgroundColor: C.cardAlt,
-    borderWidth: 1, borderColor: C.border,
-    alignItems: 'center',
-  },
-  confirmCancelText: { color: C.textMuted, fontWeight: '700', fontSize: 15 },
-  confirmDeleteBtn: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
-    backgroundColor: 'rgba(201,8,42,0.2)',
-    borderWidth: 1, borderColor: 'rgba(201,8,42,0.5)',
-    alignItems: 'center',
-  },
-  confirmDeleteText: { color: '#ff4d6d', fontWeight: '800', fontSize: 15 },
 });

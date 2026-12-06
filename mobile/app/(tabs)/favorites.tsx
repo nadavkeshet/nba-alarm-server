@@ -68,6 +68,7 @@ import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SoccerTeamLogo } from 
 import { SoccerCriteriaEditor } from '../../components/favorites/SoccerCriteriaEditor';
 import { makeStyles } from '../../components/favorites/styles';
 import { qFromLabel, qName } from '../../utils/quarters';
+import { ConfirmDialog, type ConfirmRequest } from '../../components/confirm-dialog';
 
 const SETTINGS_CACHE_KEY = 'fav_settings_cache_v1';
 
@@ -93,10 +94,17 @@ export default function FavoritesScreen() {
   const [soccerTeamEdits, setSoccerTeamEdits] = useState<Record<string, {
     config: SoccerFollowConfig; alert_type: 'alarm' | 'silent'; paused: boolean; notify_at_kickoff: boolean;
   }>>({});
-  const [infoModal, setInfoModal] = useState<{ visible: boolean; title: string; message: string }>({ visible: false, title: '', message: '' });
-
-  const showInfo = (title: string, message: string) => setInfoModal({ visible: true, title, message });
-  const hideInfo = () => setInfoModal(prev => ({ ...prev, visible: false }));
+  // One dialog for notices, for failures (a remove or a pause used to fail
+  // silently) and for the confirm before removing a favorite.
+  const [dialog, setDialog] = useState<ConfirmRequest | null>(null);
+  const showInfo = (title: string, message: string) => setDialog({ title, message });
+  const showFailure = (e: unknown) => setDialog({ title: t('ux.err.notSaved'), message: friendlyError(e, t) });
+  const confirmRemove = (name: string, onConfirm: () => void) => setDialog({
+    title: t('ux.confirm.removeFavTitle'),
+    message: t('ux.confirm.removeFav', name),
+    confirmLabel: t('settings.remove'),
+    onConfirm,
+  });
 
   const [allTeams, setAllTeams] = useState<CachedTeam[]>([]);
   const [bbLogoMap, setBbLogoMap] = useState<Record<string, string>>({});
@@ -476,31 +484,52 @@ export default function FavoritesScreen() {
     } finally { setSaving(false); }
   };
 
-  const removeTeam = async (team_id: string) => {
+  const removeTeam = (team_id: string, name: string) => {
     if (!requireToken()) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const q = `?user_token=${encodeURIComponent(userToken)}`;
-    await apiDelete(`/settings/teams/${team_id}${q}`);
-    signal('Favorite.Team.Removed');
-    setSettings(s => s ? { ...s, FavoriteTeams: s.FavoriteTeams.filter(ft => ft.team_id !== team_id) } : s);
-    setTeamEdits(prev => { const n = { ...prev }; delete n[team_id]; return n; });
+    confirmRemove(name, async () => {
+      const q = `?user_token=${encodeURIComponent(userToken)}`;
+      try {
+        const resp = await apiDelete(`/settings/teams/${team_id}${q}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      signal('Favorite.Team.Removed');
+      setSettings(s => s ? { ...s, FavoriteTeams: s.FavoriteTeams.filter(ft => ft.team_id !== team_id) } : s);
+      setTeamEdits(prev => { const n = { ...prev }; delete n[team_id]; return n; });
+    });
   };
 
   const togglePauseTeam = async (team_id: string, currentPaused: boolean) => {
     if (!requireToken()) return;
     const next = !currentPaused;
-    await apiPostJson(`/settings/teams/${team_id}/pause`, { user_token: userToken, paused: next });
-    signal('Favorites.Paused', { value: String(next) });
-    setSettings(s => s ? {
+    const applyPaused = (paused: boolean) => setSettings(s => s ? {
       ...s,
-      FavoriteTeams: s.FavoriteTeams.map(ft => ft.team_id === team_id ? { ...ft, paused: next } : ft),
+      FavoriteTeams: s.FavoriteTeams.map(ft => ft.team_id === team_id ? { ...ft, paused } : ft),
     } : s);
+    // Flip it on screen at once, and flip it back if the server says no.
+    applyPaused(next);
+    try {
+      const resp = await apiPostJson(`/settings/teams/${team_id}/pause`, { user_token: userToken, paused: next });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      signal('Favorites.Paused', { value: String(next) });
+    } catch (e) {
+      applyPaused(currentPaused);
+      showFailure(e);
+    }
   };
 
   const pauseAllFavorites = async (paused: boolean) => {
     if (!requireToken()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    await apiPostJson('/settings/favorites/pause-all', { user_token: userToken, paused });
+    try {
+      const resp = await apiPostJson('/settings/favorites/pause-all', { user_token: userToken, paused });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    } catch (e) {
+      showFailure(e);
+      return;
+    }
     setSettings(s => s ? {
       ...s,
       FavoriteTeams:   s.FavoriteTeams.map(ft => ({ ...ft, paused })),
@@ -511,15 +540,22 @@ export default function FavoritesScreen() {
   const togglePausePlayer = async (player_id: string, currentPaused: boolean) => {
     if (!requireToken()) return;
     const next = !currentPaused;
-    await apiPostJson(`/settings/players/${player_id}/pause`, { user_token: userToken, paused: next });
-    signal('Favorites.Paused', { value: String(next) });
-    setSettings(s => s ? {
+    const applyPaused = (paused: boolean) => setSettings(s => s ? {
       ...s,
       FavoritePlayers: {
         ...s.FavoritePlayers,
-        [player_id]: { ...s.FavoritePlayers[player_id], paused: next },
+        [player_id]: { ...s.FavoritePlayers[player_id], paused },
       },
     } : s);
+    applyPaused(next);
+    try {
+      const resp = await apiPostJson(`/settings/players/${player_id}/pause`, { user_token: userToken, paused: next });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      signal('Favorites.Paused', { value: String(next) });
+    } catch (e) {
+      applyPaused(currentPaused);
+      showFailure(e);
+    }
   };
 
   const confirmAddTeam = async () => {
@@ -667,32 +703,38 @@ export default function FavoritesScreen() {
     } finally { setSaving(false); }
   };
 
-  const removePlayer = async (player_id: string) => {
+  const removePlayer = (player_id: string, name: string) => {
     if (!requireToken()) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    // Update UI immediately (optimistic), then confirm with server
-    setSettings(s => {
-      if (!s) return s;
-      const next = { ...s.FavoritePlayers };
-      delete next[player_id];
-      const updated = { ...s, FavoritePlayers: next };
-      // Keep AsyncStorage cache in sync so cold-start doesn't show deleted player
-      AsyncStorage.getItem(SETTINGS_CACHE_KEY).then(raw => {
-        if (!raw) return;
-        try {
-          const cached = JSON.parse(raw);
-          if (cached?.settings?.FavoritePlayers) {
-            delete cached.settings.FavoritePlayers[player_id];
-            AsyncStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(cached)).catch(() => {});
-          }
-        } catch {}
-      }).catch(() => {});
-      return updated;
+    confirmRemove(name, async () => {
+      const q = `?user_token=${encodeURIComponent(userToken)}`;
+      try {
+        const resp = await apiDelete(`/settings/players/${player_id}${q}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      setSettings(s => {
+        if (!s) return s;
+        const next = { ...s.FavoritePlayers };
+        delete next[player_id];
+        const updated = { ...s, FavoritePlayers: next };
+        // Keep AsyncStorage cache in sync so cold-start doesn't show deleted player
+        AsyncStorage.getItem(SETTINGS_CACHE_KEY).then(raw => {
+          if (!raw) return;
+          try {
+            const cached = JSON.parse(raw);
+            if (cached?.settings?.FavoritePlayers) {
+              delete cached.settings.FavoritePlayers[player_id];
+              AsyncStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(cached)).catch(() => {});
+            }
+          } catch {}
+        }).catch(() => {});
+        return updated;
+      });
+      setPlayerEdits(prev => { const n = { ...prev }; delete n[player_id]; return n; });
+      signal('Favorite.Player.Removed');
     });
-    setPlayerEdits(prev => { const n = { ...prev }; delete n[player_id]; return n; });
-    signal('Favorite.Player.Removed');
-    const q = `?user_token=${encodeURIComponent(userToken)}`;
-    apiDelete(`/settings/players/${player_id}${q}`).catch(() => {});
   };
 
   // ── Soccer team CRUD ──────────────────────────────────────────
@@ -724,13 +766,19 @@ export default function FavoritesScreen() {
     } finally { setSaving(false); }
   };
 
-  const removeSoccerTeam = async (teamId: string) => {
+  const removeSoccerTeam = (teamId: string, name: string) => {
     if (!userToken) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    await deleteSoccerFavTeam(teamId, userToken).catch(() => {});
-    unfollowTeam(teamId).catch(() => {});
-    setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.filter(t => t.team_id !== teamId) } : prev);
-    setSoccerTeamEdits(prev => { const n = { ...prev }; delete n[teamId]; return n; });
+    confirmRemove(name, async () => {
+      try {
+        await deleteSoccerFavTeam(teamId, userToken);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      unfollowTeam(teamId).catch(() => {});
+      setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.filter(t => t.team_id !== teamId) } : prev);
+      setSoccerTeamEdits(prev => { const n = { ...prev }; delete n[teamId]; return n; });
+    });
   };
 
   const togglePauseSoccerTeam = async (teamId: string) => {
@@ -741,16 +789,28 @@ export default function FavoritesScreen() {
     setSoccerTeamEdits(prev => ({ ...prev, [teamId]: { ...edit, paused: next } }));
     const team = soccerFavs?.teams.find(t => t.team_id === teamId);
     if (team) {
-      await upsertFavTeam({ ...team, paused: next, user_token: userToken }).catch(() => {});
+      try {
+        await upsertFavTeam({ ...team, paused: next, user_token: userToken });
+      } catch (e) {
+        setSoccerTeamEdits(prev => ({ ...prev, [teamId]: edit }));
+        showFailure(e);
+        return;
+      }
     }
     setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.map(t => t.team_id === teamId ? { ...t, paused: next } : t) } : prev);
   };
 
-  const removeSoccerPlayer = async (playerId: string) => {
+  const removeSoccerPlayer = (playerId: string, name: string) => {
     if (!userToken) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    await deleteSoccerFavPlayer(playerId, userToken).catch(() => {});
-    setSoccerFavs(prev => prev ? { ...prev, players: prev.players.filter(p => p.player_id !== playerId) } : prev);
+    confirmRemove(name, async () => {
+      try {
+        await deleteSoccerFavPlayer(playerId, userToken);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      setSoccerFavs(prev => prev ? { ...prev, players: prev.players.filter(p => p.player_id !== playerId) } : prev);
+    });
   };
 
   // ── Soccer team add modal ─────────────────────────────────────────────
@@ -991,7 +1051,7 @@ export default function FavoritesScreen() {
                       <TouchableOpacity onPress={() => togglePauseTeam(team.team_id, team.paused ?? false)} style={[styles.pauseBtn, team.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
                         <Text style={[styles.pauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => removeTeam(team.team_id)} style={styles.removeBtn}>
+                      <TouchableOpacity onPress={() => removeTeam(team.team_id, isHebrew ? teamFullToHe(team.team_name) : team.team_name)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
                       </TouchableOpacity>
                     </View>
@@ -1094,7 +1154,7 @@ export default function FavoritesScreen() {
                       <TouchableOpacity onPress={() => togglePausePlayer(pid, p.paused ?? false)} style={[styles.pauseBtn, p.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
                         <Text style={[styles.pauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => removePlayer(pid)} style={styles.removeBtn}>
+                      <TouchableOpacity onPress={() => removePlayer(pid, p.name)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
                       </TouchableOpacity>
                     </View>
@@ -1203,7 +1263,7 @@ export default function FavoritesScreen() {
                       <TouchableOpacity onPress={() => togglePauseSoccerTeam(team.team_id)} style={[styles.pauseBtn, edit.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
                         <Text style={[styles.pauseBtnText, { color: edit.paused ? C.textMuted : C.liveGreen }]}>{edit.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => removeSoccerTeam(team.team_id)} style={styles.removeBtn}>
+                      <TouchableOpacity onPress={() => removeSoccerTeam(team.team_id, team.team_name ?? team.team_id)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
                       </TouchableOpacity>
                     </View>
@@ -1271,7 +1331,7 @@ export default function FavoritesScreen() {
                         color={player.alert_type === 'alarm' ? C.red : C.textMuted}
                       />
                     </View>
-                    <TouchableOpacity onPress={() => removeSoccerPlayer(player.player_id)} style={styles.removeBtn}>
+                    <TouchableOpacity onPress={() => removeSoccerPlayer(player.player_id, player.player_name ?? player.player_id)} style={styles.removeBtn}>
                       <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
                     </TouchableOpacity>
                   </View>
@@ -2447,17 +2507,7 @@ export default function FavoritesScreen() {
         </View>
       </Modal>
 
-      <Modal visible={infoModal.visible} transparent animationType="fade" onRequestClose={hideInfo}>
-        <View style={styles.infoOverlay}>
-          <View style={styles.infoBox}>
-            <Text style={styles.infoTitle}>{infoModal.title}</Text>
-            <Text style={styles.infoMessage}>{infoModal.message}</Text>
-            <TouchableOpacity style={styles.infoOkBtn} onPress={hideInfo}>
-              <Text style={styles.infoOkText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      <ConfirmDialog request={dialog} onDismiss={() => setDialog(null)} />
 
     </SafeAreaView>
   );

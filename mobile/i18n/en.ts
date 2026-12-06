@@ -553,4 +553,12 @@ export const en = {
   'ux.onb.dnd.desc':      'Allows alarm-type notifications to break through Do Not Disturb mode.',
   'ux.onb.samsung':       'On Samsung devices, also go to Settings → Apps → Clutch Alarm → Battery → Unrestricted, and make sure the app is not listed under Sleeping Apps.',
   'ux.onb.done':          "I'm All Set — Get Started",
+
+  // Confirms and failure notices
+  'ux.err.notSaved':             'Change not saved',
+  'ux.confirm.removeFavTitle':   'Remove favorite?',
+  'ux.confirm.removeFav':        'Stop following {0}? Its alert settings will be deleted.',
+  'ux.confirm.clearTrophies':    'Clear the Trophy Room?',
+  'ux.confirm.clearTrophiesMsg': 'The alarms that fired will be removed from this list.',
+  'ux.confirm.clear':            'Clear',
 };
