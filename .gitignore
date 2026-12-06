@@ -51,3 +51,7 @@ server/.venv/
 Server/.venv/
 __pycache__/
 *.pyc
+
+# Editor and tool state
+.idea/
+skills-lock.json

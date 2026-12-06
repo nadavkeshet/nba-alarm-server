@@ -72,3 +72,13 @@ def attach(team: dict | None) -> None:
     if he:
         team["name_he"] = he
         team.setdefault("short_name_he", he)
+
+
+def with_team_name_he(entry: dict) -> dict:
+    """Stamp `team_name_he` onto a favorite-team dict (keyed `team_name`) in
+    place and return it. No-op on a lookup miss. Favorites are stored with
+    English names, so Hebrew is resolved on read."""
+    he = hebrew_name(entry.get("team_name"))
+    if he:
+        entry["team_name_he"] = he
+    return entry

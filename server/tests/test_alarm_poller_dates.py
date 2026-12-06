@@ -9,7 +9,7 @@ the poller; only the clock, the 365scores payload and FCM are faked.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +17,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+import db
 import main
 import monitor
 import score365_adapter as s365
@@ -54,8 +55,8 @@ def _raw_game(gid, tip, *, gap=2, group=3, text="Q4", clock="03:00"):
 def world(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                            poolclass=StaticPool)
-    main._Base.metadata.create_all(engine)
-    monkeypatch.setattr(main, "engine", engine)
+    db._Base.metadata.create_all(engine)
+    monkeypatch.setattr(db, "engine", engine)
     for mod in (main, monitor, s365):
         monkeypatch.setattr(mod, "datetime", _Clock)
     monkeypatch.setattr(monitor, "_FIRED_ALERTS", set())
@@ -79,7 +80,7 @@ def world(monkeypatch):
     monkeypatch.setattr(main, "_poller_sleep", stop_after_cycle)
 
     def now(iso):
-        _Clock.frozen = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc)
+        _Clock.frozen = datetime.fromisoformat(iso).replace(tzinfo=UTC)
         monkeypatch.setattr(monitor, "_games_cache", [])
 
     def arm(gid, day, *, max_diff=5, start_quarter=4, league="nba", token="tok"):

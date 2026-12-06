@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs, useRouter } from 'expo-router';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Dimensions, Text, TouchableOpacity, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -17,6 +19,9 @@ import { ErrorBoundary } from '../../components/error-boundary';
 import { ThemeProvider, useTheme } from '../../context/ThemeContext';
 import { LanguageProvider, useLanguage } from '../../context/LanguageContext';
 import { DrawerProvider } from '../../components/drawer-menu';
+import { WelcomeGuide } from '../../components/welcome-guide';
+
+const GUIDE_SEEN_KEY   = 'guide_seen_v1';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -67,13 +72,18 @@ function TabIcon({ name, color, focused }: { name: IoniconName; color: string; f
 
 const HIDDEN_ON_ROUTES = new Set(['favorites', 'settings']);
 
-function CustomTabBar({ state, navigation, insets }: any) {
+// Hide the tab bar entirely on Alert Settings and Settings screens. The bar
+// lives in its own component so its hooks always run in the same order; it
+// unmounts while hidden, so its indicator state starts fresh when it returns.
+function CustomTabBar(props: BottomTabBarProps) {
+  const currentRouteName = props.state.routes[props.state.index]?.name ?? '';
+  if (HIDDEN_ON_ROUTES.has(currentRouteName)) return null;
+  return <VisibleTabBar {...props} />;
+}
+
+function VisibleTabBar({ state, navigation, insets }: any) {
   const { colors } = useTheme();
   const { t }      = useLanguage();
-
-  // Hide the tab bar entirely on Alert Settings and Settings screens
-  const currentRouteName = state.routes[state.index]?.name ?? '';
-  if (HIDDEN_ON_ROUTES.has(currentRouteName)) return null;
 
   const tabWidth = (SCREEN_WIDTH - TAB_BAR_MX * 2) / N_TABS;
 
@@ -148,17 +158,39 @@ const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventD
 
 function TabLayoutInner() {
   const router = useRouter();
+  const { colors, } = useTheme();
+  const { t } = useLanguage();
+  const [guideVisible, setGuideVisible] = useState(false);
+
+  // First launch only: the welcome guide.
+  useEffect(() => {
+    AsyncStorage.getItem(GUIDE_SEEN_KEY).then(guide => {
+      if (!guide) setGuideVisible(true);
+    }).catch(() => {});
+  }, []);
+
+  const handleGuideClose = () => {
+    setGuideVisible(false);
+    AsyncStorage.setItem(GUIDE_SEEN_KEY, '1').catch(() => {});
+  };
 
   return (
+    <>
+    <WelcomeGuide visible={guideVisible} onClose={handleGuideClose} />
     <DrawerProvider
       onOpenSettings={() => router.navigate('/settings' as any)}
       onOpenFavorites={() => router.navigate('/favorites' as any)}
       onNavigateFeed={() => router.navigate('/feed' as any)}
     >
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Tabs
         initialRouteName="feed"
         tabBar={props => <CustomTabBar {...props} />}
-        screenOptions={{ headerShown: false, animation: 'none' }}
+        screenOptions={{
+          headerShown: false,
+          animation: 'none',
+          tabBarStyle: { backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0, shadowOpacity: 0 },
+        }}
       >
         <Tabs.Screen name="feed"   />
         <Tabs.Screen name="sports" />
@@ -169,7 +201,9 @@ function TabLayoutInner() {
         <Tabs.Screen name="favorites" options={{ href: null }} />
         <Tabs.Screen name="settings"  options={{ href: null }} />
       </Tabs>
+      </View>
     </DrawerProvider>
+    </>
   );
 }
 

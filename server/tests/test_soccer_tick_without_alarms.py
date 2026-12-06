@@ -9,16 +9,16 @@ competition follow, so it never kept that table non-empty).
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
-import main
+import db
 import soccer_monitor as sm
 
 
 def _wire_empty_alarm_table(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                            poolclass=StaticPool)
-    main._Base.metadata.create_all(engine)
+    db._Base.metadata.create_all(engine)
     monkeypatch.setattr(sm, "_db_engine", engine)
-    monkeypatch.setattr(sm, "_alarm_model", main.SoccerAlarmDB)
+    monkeypatch.setattr(sm, "_alarm_model", db.SoccerAlarmDB)
 
 
 def test_follows_and_prematch_run_without_any_alarm_row(monkeypatch):
@@ -29,7 +29,7 @@ def test_follows_and_prematch_run_without_any_alarm_row(monkeypatch):
     detail = {"id": "bsd-1", "status": "live", "home": {"id": "10"}, "away": {"id": "20"}}
     monkeypatch.setattr(sm, "_load_follow_specs", lambda: [spec])
     monkeypatch.setattr(sm, "_load_historic_state", lambda: ({}, {}))
-    monkeypatch.setattr(sm, "_load_player_follow_specs", lambda: [])
+    monkeypatch.setattr(sm, "_load_player_follow_specs", list)
     monkeypatch.setattr(sm.ss, "get_live_matches", lambda comps: [{"id": "bsd-1"}])
     monkeypatch.setattr(sm.ss, "get_soccer_match_detail", lambda cid: detail)
     monkeypatch.setattr(sm, "_match_drama", lambda d: None)
@@ -46,9 +46,9 @@ def test_follows_and_prematch_run_without_any_alarm_row(monkeypatch):
 
 def test_empty_tick_with_nothing_followed_is_quiet(monkeypatch):
     _wire_empty_alarm_table(monkeypatch)
-    monkeypatch.setattr(sm, "_load_follow_specs", lambda: [])
+    monkeypatch.setattr(sm, "_load_follow_specs", list)
     monkeypatch.setattr(sm, "_load_historic_state", lambda: ({}, {}))
-    monkeypatch.setattr(sm, "_load_player_follow_specs", lambda: [])
+    monkeypatch.setattr(sm, "_load_player_follow_specs", list)
     fetched = []
     monkeypatch.setattr(sm.ss, "get_live_matches", lambda comps: fetched.append(comps) or [])
     monkeypatch.setattr(sm, "_prematch_pass", lambda: None)

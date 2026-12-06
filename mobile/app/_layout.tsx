@@ -4,6 +4,7 @@ import messaging from '@react-native-firebase/messaging';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ALARM_SOUND_KEY, CONFETTI_PENDING_KEY, FCM_TOKEN_KEY } from '../constants/storage-keys';
 import * as Updates from 'expo-updates';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -16,14 +17,14 @@ import {
 } from '@expo-google-fonts/inter';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, I18nManager, NativeModules, Platform, StyleSheet, View } from 'react-native';
-import { SERVER_URL } from '../config';
+import { apiGet, apiPostJson } from '../services/api';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import 'react-native-reanimated';
 import { triggerStop } from '../alarmSoundHandler';
 import { useColorScheme } from '../hooks/use-color-scheme';
 import { PermissionsOnboarding } from '../components/permissions-onboarding';
 import { ErrorBoundary } from '../components/error-boundary';
-import { initTelemetry, signal } from '../utils/telemetry';
+import { initTelemetry, signal, signalSessionEnd } from '../utils/telemetry';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -33,7 +34,7 @@ I18nManager.forceRTL(false);
 
 // Warm up the server the instant the JS bundle evaluates — overlaps with React
 // tree initialization so the server is ready before any actual data requests fire.
-void fetch(`${SERVER_URL}/health`).catch(() => {});
+void apiGet('/health').catch(() => {});
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -110,17 +111,13 @@ export default function RootLayout() {
     // FCM token rotation — fires when the OS issues a new push token.
     const unsubTokenRefresh = messaging().onTokenRefresh(async (newToken) => {
       try {
-        const oldToken = await AsyncStorage.getItem('nba_fcm_token') ?? '';
-        await fetch(`${SERVER_URL}/register-token`, {
-          method:  'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify({
-            push_token:    newToken,
-            sound_channel: 'classic_alarm',
-            old_token:     oldToken,
-          }),
+        const oldToken = await AsyncStorage.getItem(FCM_TOKEN_KEY) ?? '';
+        await apiPostJson('/register-token', {
+          push_token:    newToken,
+          sound_channel: 'classic_alarm',
+          old_token:     oldToken,
         });
-        await AsyncStorage.setItem('nba_fcm_token', newToken);
+        await AsyncStorage.setItem(FCM_TOKEN_KEY, newToken);
       } catch {}
     });
 
@@ -145,7 +142,7 @@ export default function RootLayout() {
         return;
       }
       if (type === EventType.DELIVERED && detail.notification?.data?.alert_type === 'alarm') {
-        const savedSound = (await AsyncStorage.getItem('nba_alarm_sound').catch(() => null)) ?? 'classic_alarm';
+        const savedSound = (await AsyncStorage.getItem(ALARM_SOUND_KEY).catch(() => null)) ?? 'classic_alarm';
         NativeModules.AlarmChannel?.startAlarmSound(savedSound);
         return;
       }
@@ -157,13 +154,16 @@ export default function RootLayout() {
     });
 
     // Background tap: onBackgroundEvent sets a flag → fire confetti when app opens
+    // Also fires App.SessionEnded with duration on background/close.
     const appStateSub = AppState.addEventListener('change', async state => {
       if (state === 'active') {
-        const pending = await AsyncStorage.getItem('nba_confetti_pending');
+        const pending = await AsyncStorage.getItem(CONFETTI_PENDING_KEY);
         if (pending) {
-          await AsyncStorage.removeItem('nba_confetti_pending');
+          await AsyncStorage.removeItem(CONFETTI_PENDING_KEY);
           fireConfetti();
         }
+      } else if (state === 'background') {
+        signalSessionEnd();
       }
     });
 

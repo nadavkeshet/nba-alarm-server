@@ -61,11 +61,9 @@ _TTL_SECONDS: dict[str, float] = {
     "event_detail":     30.0,
     "event_team_stats": 120.0,
     "event_box_score":  600.0,
-    "event_pregame":    600.0,
     "league_standings": 300.0,
     "player_search": 60.0,
     "player_detail": 3600.0,
-    "player_games":  300.0,
 }
 
 
@@ -244,12 +242,6 @@ def player_detail(player_id: int | str) -> dict | None:
     return _cached_get("player_detail", f"/players/{player_id}/")
 
 
-def player_games(player_id: int | str, *, limit: int = 10) -> list[dict]:
-    data = _cached_get("player_games", f"/players/{player_id}/games/", {"limit": limit})
-    if isinstance(data, dict):
-        return data.get("results") or []
-    return data or []
-
 
 def event_team_stats(event_id: int) -> dict | None:
     """Comprehensive team stats grouped by category (Scoring, Other, etc.).
@@ -270,11 +262,6 @@ def event_box_score(event_id: int) -> dict | None:
     shooting splits and advanced stats (TS%, eFG%, Usage%, plus/minus, rating).
     """
     return _cached_get("event_box_score", f"/events/{event_id}/box-score/")
-
-
-def event_pregame(event_id: int) -> dict | None:
-    """Pre-game bundle: coaches, venue, recent form, featured players."""
-    return _cached_get("event_pregame", f"/events/{event_id}/pregame/")
 
 
 # ---------------------------------------------------------------------------

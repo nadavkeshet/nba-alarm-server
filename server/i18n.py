@@ -2,7 +2,6 @@
 Notification text translations for Clutch Alarm.
 """
 import re as _re
-from typing import Optional
 
 # Hebrew team name map (English full name → Hebrew full name)
 _TEAM_HE = {
@@ -337,7 +336,7 @@ def soccer_competition_name(slug: str, lang: str) -> str:
     return table.get(slug, slug.replace("_", " ").title())
 
 
-def t_round_name(round_name: Optional[str], lang: str) -> Optional[str]:
+def t_round_name(round_name: str | None, lang: str) -> str | None:
     """Hebrew for a competition round/stage label ('Final', 'Group Stage',
     'Round of 16', 'Matchweek 12'…). Substring-matched against the common stages;
     returns the original for anything unmatched (so obscure labels stay English)."""

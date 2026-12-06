@@ -35,8 +35,10 @@ import { BasketballSummaryView } from '../../views/basketball-summary-view';
 import { BasketballAlarmSheet } from '../../views/basketball-alarm-sheet';
 import { SoccerAlarmSheet } from '../../views/soccer-alarm-sheet';
 import { tabHeaderTitle } from '../../constants/tokens';
-import { SERVER_URL } from '../../config';
+import { apiGet } from '../../services/api';
+import { dateLabel, dateRange, localDateStr, todayStr } from '../../utils/dates';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -52,6 +54,7 @@ interface BasketballGame {
   displayClock?: string;
   period?: number;
   kickoff?: string;
+  watchScore?: number;
 }
 
 interface LeagueGroup {
@@ -71,47 +74,6 @@ interface DateGroup {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function todayStr(): string {
-  return localDateStr(new Date());
-}
-
-function dateLabel(yyyymmdd: string, t: (k: string) => string): string {
-  const today = todayStr();
-  const y = parseInt(yyyymmdd.slice(0, 4), 10);
-  const m = parseInt(yyyymmdd.slice(4, 6), 10) - 1;
-  const d = parseInt(yyyymmdd.slice(6, 8), 10);
-  const date = new Date(y, m, d);
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  if (yyyymmdd === today) return t('home.today');
-  if (date.toDateString() === tomorrow.toDateString()) return t('home.tomorrow');
-  if (date.toDateString() === yesterday.toDateString()) return t('home.yesterday');
-  return date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-}
-
-function localDateStr(d: Date): string {
-  // Use local date (not UTC) to match the server's TZ-aware calendar day
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}${m}${day}`;
-}
-
-function dateRange(daysBack: number, daysForward: number): string[] {
-  const dates: string[] = [];
-  const now = new Date();
-  for (let i = -daysBack; i <= daysForward; i++) {
-    const d = new Date(now);
-    d.setDate(d.getDate() + i);
-    dates.push(localDateStr(d));
-  }
-  return dates;
-}
-
-
 const _BB_STORE = (l: string, d: string) => `bb_v1_${l}_${d}`;
 
 async function fetchBasketballGames(leagueId: string, date: string): Promise<BasketballGame[]> {
@@ -121,12 +83,27 @@ async function fetchBasketballGames(leagueId: string, date: string): Promise<Bas
   if (isPast) {
     try {
       const raw = await AsyncStorage.getItem(_BB_STORE(leagueId, date));
-      if (raw) return JSON.parse(raw) as BasketballGame[];
+      if (raw) {
+        const cached = JSON.parse(raw) as BasketballGame[];
+        if (cached.some(g => g.watchScore == null)) {
+          try {
+            const ws = await apiGet(`/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
+            if (ws.ok) {
+              const wsData = await ws.json();
+              for (const [k, v] of Object.entries(wsData.scores ?? {})) {
+                const g = cached.find(x => `${x.homeTeam}_${x.awayTeam}` === k);
+                if (g) g.watchScore = (v as any).score;
+              }
+            }
+          } catch {}
+        }
+        return cached;
+      }
     } catch {}
   }
 
   try {
-    const resp = await fetch(`${SERVER_URL}/games?date=${date}&league=${leagueId}`);
+    const resp = await apiGet(`/games?date=${date}&league=${leagueId}`);
     if (!resp.ok) return [];
     const data = await resp.json();
     const games = data.games ?? [];
@@ -152,8 +129,25 @@ async function fetchBasketballGames(leagueId: string, date: string): Promise<Bas
         kickoff: ev.date,
       } satisfies BasketballGame;
     });
+    // Merge watch scores for finished games
+    const hasFinished = result.some(g => g.status === 'post');
+    if (hasFinished) {
+      try {
+        const ws = await apiGet(`/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
+        if (ws.ok) {
+          const wsData = await ws.json();
+          const scores: Record<string, number> = {};
+          for (const [k, v] of Object.entries(wsData.scores ?? {})) scores[k] = (v as any).score;
+          for (const g of result) {
+            const key = `${g.homeTeam}_${g.awayTeam}`;
+            if (scores[key] != null) g.watchScore = scores[key];
+          }
+        }
+      } catch {}
+    }
+
     // Persist past dates so future Load Earlier is instant and consistent
-    if (isPast && result.length > 0) {
+    if (isPast && result.every(g => g.status === 'post')) {
       AsyncStorage.setItem(_BB_STORE(leagueId, date), JSON.stringify(result)).catch(() => {});
     }
     return result;
@@ -169,7 +163,6 @@ const DAYS_FORWARD      = 7;
 const DAYS_BACK_LOAD    = 7;
 const MAX_DAYS_BACK     = 30;
 
-const SPORTS_CACHE_KEY = 'sports_cache_v2';
 interface SportsCache { dateGroups: DateGroup[]; daysBack: number; savedAt: number; }
 
 export default function SportsScreen() {
@@ -430,14 +423,8 @@ export default function SportsScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View style={styles.searchRow}>
+        <View style={styles.headerRow}>
           <HamburgerButton />
-          <View style={[styles.searchPill, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Ionicons name="search-outline" size={15} color={colors.textMuted} />
-            <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]}>
-              {t('sports.searchHint')}
-            </Text>
-          </View>
         </View>
         <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
           {t('sports.title')}
@@ -593,7 +580,7 @@ function DateSection({
   return (
     <View>
       <View style={[styles.dateHeader, { borderBottomColor: colors.border }]}>
-        <Text style={[styles.dateTitle, { color: colors.textPrimary }]}>{group.title}</Text>
+        <Text style={[styles.dateTitle, { color: colors.textPrimary }]}>{dateLabel(group.yyyymmdd, t)}</Text>
       </View>
 
       {filtered.map(lg => (
@@ -671,6 +658,7 @@ function SoccerRow({
   onTap: () => void;
 }) {
   const live = isLiveLike(match.status);
+  const finished = match.status === 'ft' || match.status === 'et' || match.status === 'pens';
   const statusLabel = displayMinute(match) || (match.kickoff
     ? new Date(match.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : '–');
@@ -679,6 +667,8 @@ function SoccerRow({
     <CompactMatchRow
       statusLabel={statusLabel}
       isLive={live}
+      isFinished={finished}
+      watchScore={finished && match.watch_score != null ? match.watch_score : null}
       homeName={match.home.name}
       homeCrest={match.home.crest}
       homeScore={match.home.score}
@@ -703,12 +693,13 @@ function BasketballRow({
   onTap?: () => void;
 }) {
   const isLive = game.status === 'in';
+  const isPost = game.status === 'post';
   let statusLabel = '';
   if (isLive && game.period && game.displayClock) {
     statusLabel = `Q${game.period} ${game.displayClock}`;
   } else if (isLive) {
     statusLabel = 'LIVE';
-  } else if (game.status === 'post') {
+  } else if (isPost) {
     statusLabel = 'Final';
   } else if (game.kickoff) {
     statusLabel = new Date(game.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -718,6 +709,8 @@ function BasketballRow({
     <CompactMatchRow
       statusLabel={statusLabel}
       isLive={isLive}
+      isFinished={isPost}
+      watchScore={isPost ? (game.watchScore ?? null) : null}
       homeName={game.homeTeam}
       homeCrest={game.homeLogo}
       homeScore={game.status !== 'pre' ? game.homeScore : null}
@@ -741,9 +734,7 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6, gap: 8 },
-  searchPill: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
-  searchPlaceholder: { fontSize: 14, flex: 1 },
+  headerRow: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6 },
   headerTitle: { ...tabHeaderTitle, paddingHorizontal: 16, paddingBottom: 4 },
 
   centered: {

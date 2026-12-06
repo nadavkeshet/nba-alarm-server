@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 import calendar_scope as cs
 import soccer_source
 import basketball_source
+import db
 import main
 
 
@@ -163,7 +164,7 @@ def test_custom_scope_only_requested(monkeypatch):
 
 def _seed_engine():
     eng = create_engine("sqlite://")
-    main._Base.metadata.create_all(eng)
+    db._Base.metadata.create_all(eng)
     return eng
 
 

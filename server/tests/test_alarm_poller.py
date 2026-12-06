@@ -6,13 +6,14 @@ alarm, no matter how many users watch the same games.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+import db
 import main
 import monitor
 
@@ -33,7 +34,7 @@ def _game(gid, state="in", period=4, home=100, away=97):
 
 
 def _eastern(days_offset=0) -> str:
-    dt = datetime.now(timezone.utc) - timedelta(hours=5) + timedelta(days=days_offset)
+    dt = datetime.now(UTC) - timedelta(hours=5) + timedelta(days=days_offset)
     return dt.strftime("%Y%m%d")
 
 
@@ -41,8 +42,8 @@ def _eastern(days_offset=0) -> str:
 def poller(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                            poolclass=StaticPool)
-    main._Base.metadata.create_all(engine)
-    monkeypatch.setattr(main, "engine", engine)
+    db._Base.metadata.create_all(engine)
+    monkeypatch.setattr(db, "engine", engine)
 
     env = {"scoreboards": {}, "fetches": [], "summary_fetches": [], "pushes": []}
 
@@ -175,7 +176,7 @@ def test_alarm_set_mid_game_fires_without_waiting_out_the_long_sleep(poller, mon
     game, up to an hour. An alarm set during a live game must not wait for it:
     on 2026-12-06 a Q4 alarm set at the end of Q3 never rang."""
     monkeypatch.setattr(main, "_poller_sleep", _REAL_POLLER_SLEEP)
-    next_game = datetime.now(timezone.utc) + timedelta(hours=3)
+    next_game = datetime.now(UTC) + timedelta(hours=3)
     monkeypatch.setattr(main, "next_game_start", lambda leagues=None: next_game)
     # Q4 under way, gap 18, alarm "gap <= 20 from Q4".
     poller["scoreboards"] = {"winner_league": [_game("G1", period=4, home=72, away=54)]}
@@ -224,8 +225,8 @@ def test_wake_before_the_poller_starts_is_a_no_op(monkeypatch):
 def _alarm_endpoints_env(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
                            poolclass=StaticPool)
-    main._Base.metadata.create_all(engine)
-    monkeypatch.setattr(main, "engine", engine)
+    db._Base.metadata.create_all(engine)
+    monkeypatch.setattr(db, "engine", engine)
     monkeypatch.setattr(main, "save_push_token", lambda *a, **k: None)
     monkeypatch.setattr(main, "_league_for_alarm", lambda *a: "winner_league")
     monkeypatch.setattr(main, "_resolve_monitor_game_id", lambda gid, *a: gid)

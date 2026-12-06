@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from datetime import datetime, timezone, date, timedelta
+from datetime import datetime, date, timedelta, UTC
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -308,7 +308,7 @@ def _s365_event_detail(native: str) -> dict | None:
     period_idx = 0
     for st in game.get("stages", []) or []:
         label = (st.get("shortName") or st.get("name") or "").strip().upper()
-        if not (label.startswith("Q") or label.startswith("OT") or label.startswith("P")):
+        if not label.startswith(("Q", "OT", "P")):
             continue
         h = _s365_int(st.get("homeCompetitorScore"))
         a = _s365_int(st.get("awayCompetitorScore"))
@@ -511,8 +511,8 @@ def _s365_team_totals_direct(native: str, game: dict) -> tuple[dict, dict] | Non
     aid = str((game.get("awayCompetitor") or {}).get("id"))
     keys = ("pts", "reb", "orb", "drb", "ast", "stl", "blk", "to", "pf",
             "fgm", "fga", "tpm", "tpa", "ftm", "fta")
-    h = {k: 0 for k in keys}
-    a = {k: 0 for k in keys}
+    h = dict.fromkeys(keys, 0)
+    a = dict.fromkeys(keys, 0)
     found = False
     for s in stats:
         cid = str(s.get("competitorId"))
@@ -564,8 +564,8 @@ def _s365_team_stats(native: str) -> dict | None:
             return None
 
         def agg(side_key: str) -> dict:
-            t = {k: 0 for k in ("pts", "reb", "orb", "drb", "ast", "stl", "blk", "to", "pf",
-                                "fgm", "fga", "tpm", "tpa", "ftm", "fta")}
+            t = dict.fromkeys(("pts", "reb", "orb", "drb", "ast", "stl", "blk", "to", "pf",
+                               "fgm", "fga", "tpm", "tpa", "ftm", "fta"), 0)
             for p in box.get(side_key, {}).get("players", []) or []:
                 s = p.get("stats", {}) or {}
                 if not s:
@@ -650,11 +650,11 @@ def _tipoff_local_date(tipoff: str | None, tz: ZoneInfo = _DEFAULT_TZ) -> str | 
         return None
     try:
         if tipoff.endswith("Z"):
-            dt = datetime.fromisoformat(tipoff[:-1]).replace(tzinfo=timezone.utc)
+            dt = datetime.fromisoformat(tipoff[:-1]).replace(tzinfo=UTC)
         else:
             dt = datetime.fromisoformat(tipoff)
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
         return dt.astimezone(tz).date().isoformat()
     except Exception:
         return None

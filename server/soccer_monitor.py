@@ -31,8 +31,9 @@ import logging
 import threading
 import time
 from collections import defaultdict
-from datetime import datetime, timezone
-from typing import Any, Callable
+from datetime import datetime, UTC
+from typing import Any
+from collections.abc import Callable
 
 import soccer_source as ss
 import drama_engine
@@ -751,7 +752,7 @@ def _parse_kickoff(s: str | None):
     except (ValueError, TypeError):
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt
 
 
@@ -831,7 +832,7 @@ def _prematch_pass() -> None:
         return
     _last_prematch_ts = monot
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for spec in _load_follow_specs():
         try:
             tids = spec.get("team_ids")
@@ -1058,7 +1059,7 @@ def _evaluate_alarm(alarm: dict, match: dict) -> None:
         # unparseable kickoff just skips.
         ko = _parse_kickoff(match.get("kickoff"))
         if ko is not None:
-            secs_to_ko = (ko - datetime.now(timezone.utc)).total_seconds()
+            secs_to_ko = (ko - datetime.now(UTC)).total_seconds()
             reminder_minutes = int(cfg.get("reminder_minutes") or 0)
             if reminder_minutes > 0 and 0 < secs_to_ko <= reminder_minutes * 60:
                 _fire(alarm, "soccer_reminder",
@@ -1685,7 +1686,7 @@ def _fire(
                 row = session.get(_alarm_model, alarm["id"])
                 if row is not None:
                     row.is_active = False
-                    row.fired_at = datetime.now(timezone.utc)
+                    row.fired_at = datetime.now(UTC)
                     session.commit()
         except Exception as exc:
             logger.warning("soccer alarm %s: failed to mark fired: %s", alarm["id"], exc)

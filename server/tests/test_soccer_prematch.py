@@ -2,7 +2,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import soccer_monitor as sm
 
 
@@ -29,7 +29,7 @@ def _spec(reminder=30):
 
 
 def _upcoming(minutes_from_now):
-    ko = (datetime.now(timezone.utc) + timedelta(minutes=minutes_from_now)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ko = (datetime.now(UTC) + timedelta(minutes=minutes_from_now)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"id": "bsd-999", "kickoff": ko, "status": "scheduled", "competition": "ligat_haal",
             "home": {"id": "130", "name": "Maccabi"}, "away": {"id": "8", "name": "X"}}
 

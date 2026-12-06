@@ -72,7 +72,6 @@ _TTL_SECONDS: dict[str, float] = {
     "event_lineups":   300.0,   # lineups don't change mid-match
     "event_player_stats": 120.0,  # per-player match ratings (incl. rating field)
     "event_prediction": 600.0,  # pre-match; ten minutes is fine
-    "league_detail":   3600.0,
     "player_search":      60.0,
     "player_detail":      3600.0,
     "player_career":      3600.0,
@@ -375,10 +374,6 @@ def event_prediction(event_id: int) -> dict | None:
     return _cached_get("event_prediction", f"/events/{event_id}/prediction/", None, event_id)
 
 
-def league_detail(league_id: int) -> dict | None:
-    return _cached_get("league_detail", f"/leagues/{league_id}/", None, league_id)
-
-
 def league_standings(league_id: int) -> dict | None:
     return _cached_get("league_standings", f"/leagues/{league_id}/standings/", None, league_id)
 
@@ -397,61 +392,3 @@ def get_team_xg(stats: dict) -> tuple[float, float] | None:
         return float(home["expected_goals"]), float(away["expected_goals"])
     except (KeyError, TypeError, ValueError):
         return None
-
-
-def momentum_pressure_window(
-    stats: dict,
-    *,
-    window_minutes: int = 15,
-    ref_minute: float | None = None,
-) -> float:
-    """Mean of the last `window_minutes` momentum points.
-
-    BSD's momentum sign convention is positive = home dominance, negative = away.
-    Returns 0.0 if data is missing.
-    """
-    if not stats:
-        return 0.0
-    points = stats.get("momentum", []) or []
-    if not points:
-        return 0.0
-    if ref_minute is None:
-        ref_minute = max(p.get("m", 0) for p in points)
-    cutoff = ref_minute - window_minutes
-    window = [p["v"] for p in points if cutoff <= p.get("m", 0) <= ref_minute]
-    if not window:
-        return 0.0
-    return float(sum(window)) / float(len(window))
-
-
-def cum_xg_at_minute(stats: dict, minute: float) -> tuple[float, float] | None:
-    """Cumulative (home_xg, away_xg) at a given match minute.
-
-    Useful for computing "xG-last-15-min" by subtracting cum_xg(75) from cum_xg(90).
-    """
-    timeline = (stats or {}).get("xg_per_minute", []) or []
-    if not timeline:
-        return None
-    # Find the latest entry at or before `minute`
-    best = None
-    for entry in timeline:
-        m = entry.get("m")
-        if m is None or m > minute:
-            continue
-        if best is None or m > best.get("m", -1):
-            best = entry
-    if best is None:
-        return None
-    try:
-        return float(best["cum_home"]), float(best["cum_away"])
-    except (KeyError, TypeError, ValueError):
-        return None
-
-
-def xg_in_window(stats: dict, start_minute: float, end_minute: float) -> tuple[float, float] | None:
-    """xG accumulated in [start_minute, end_minute] window, per team."""
-    start = cum_xg_at_minute(stats, start_minute)
-    end = cum_xg_at_minute(stats, end_minute)
-    if start is None or end is None:
-        return None
-    return end[0] - start[0], end[1] - start[1]
