@@ -525,7 +525,7 @@ export default function FeedScreen() {
           activeOpacity={0.75}
         >
           <Ionicons name="search-outline" size={15} color={colors.textMuted} />
-          <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]}>
+          <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.4}>
             {t('sports.searchHint')}
           </Text>
         </TouchableOpacity>

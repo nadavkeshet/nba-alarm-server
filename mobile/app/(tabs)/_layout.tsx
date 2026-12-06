@@ -120,7 +120,12 @@ function TabButton({ tab, index, tabWidth, indicatorX, label, isCurrent, onPress
           </Animated.View>
         </View>
       </TabIcon>
-      <Animated.Text style={[{ fontSize: 11, fontWeight: '600', marginTop: 2 }, labelStyle]}>
+      {/* The bar has a fixed height, so cap how far the label grows with the system font. */}
+      <Animated.Text
+        style={[{ fontSize: 11, fontWeight: '600', marginTop: 2 }, labelStyle]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.3}
+      >
         {label}
       </Animated.Text>
     </TouchableOpacity>

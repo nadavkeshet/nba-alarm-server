@@ -55,7 +55,7 @@ const PillButton = React.memo(function PillButton({ opt, selected, onChange }: {
         animStyle,
       ]}>
         {opt.icon ? <Ionicons name={opt.icon} size={14} color={iconColor} /> : null}
-        <Text style={[styles.label, { color: iconColor }]}>
+        <Text style={[styles.label, { color: iconColor }]} numberOfLines={1} maxFontSizeMultiplier={1.4}>
           {t(opt.i18nKey)}
         </Text>
       </Animated.View>
@@ -85,7 +85,8 @@ export function SportFilterPills({ value, onChange }: Props) {
 
 const styles = StyleSheet.create({
   scroll: {
-    height: 52,
+    // A minimum, not a fixed height, so large system fonts aren't cut off.
+    minHeight: 52,
     flexGrow: 0,
     flexShrink: 0,
     backgroundColor: 'transparent',
