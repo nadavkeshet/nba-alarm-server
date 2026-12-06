@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { Dimensions, Easing as RNEasing, StyleSheet, TouchableOpacity, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   interpolateColor,
   useDerivedValue,
@@ -22,9 +21,7 @@ import { ErrorBoundary } from '../../components/error-boundary';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { DrawerProvider } from '../../components/drawer-menu';
-import { WelcomeGuide } from '../../components/welcome-guide';
 
-const GUIDE_SEEN_KEY   = 'guide_seen_v1';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -216,24 +213,9 @@ function VisibleTabBar({ state, navigation, insets }: BottomTabBarProps) {
 function TabLayoutInner() {
   const router = useRouter();
   const { colors, } = useTheme();
-  const { t } = useLanguage();
-  const [guideVisible, setGuideVisible] = useState(false);
-
-  // First launch only: the welcome guide.
-  useEffect(() => {
-    AsyncStorage.getItem(GUIDE_SEEN_KEY).then(guide => {
-      if (!guide) setGuideVisible(true);
-    }).catch(() => {});
-  }, []);
-
-  const handleGuideClose = () => {
-    setGuideVisible(false);
-    AsyncStorage.setItem(GUIDE_SEEN_KEY, '1').catch(() => {});
-  };
-
+  // The first-launch welcome guide is in the root layout, before the
+  // permissions screen.
   return (
-    <>
-    <WelcomeGuide visible={guideVisible} onClose={handleGuideClose} />
     <DrawerProvider
       onOpenSettings={() => router.navigate('/settings' as any)}
       onOpenFavorites={() => router.navigate('/favorites' as any)}
@@ -268,7 +250,6 @@ function TabLayoutInner() {
       </Tabs>
       </View>
     </DrawerProvider>
-    </>
   );
 }
 

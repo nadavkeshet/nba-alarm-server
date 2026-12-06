@@ -24,6 +24,7 @@ import ConfettiCannon from 'react-native-confetti-cannon';
 import 'react-native-reanimated';
 import { triggerStop } from '../alarmSoundHandler';
 import { PermissionsOnboarding } from '../components/permissions-onboarding';
+import { WelcomeGuide } from '../components/welcome-guide';
 import { ErrorBoundary } from '../components/error-boundary';
 import { ThemeProvider as AppThemeProvider, useTheme } from '../context/ThemeContext';
 import { LanguageProvider, useLanguage } from '../context/LanguageContext';
@@ -44,6 +45,7 @@ export const unstable_settings = {
 };
 
 const ONBOARDING_KEY = 'nba_onboarding_done';
+const GUIDE_SEEN_KEY = 'guide_seen_v1';
 
 // The app's theme and language live at the root, so everything (the tabs,
 // the permissions screen, the status bar) reads the same choice, and the
@@ -66,6 +68,9 @@ function RootLayoutInner() {
   const [confetti, setConfetti] = useState(false);
   const confettiTimer   = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  // Set when the permissions screen should follow the guide.
+  const onboardingPending = useRef(false);
 
   // Ionicons loads with the text fonts, so the tab bar and header icons are
   // there on the first frame instead of popping in a moment later.
@@ -132,15 +137,22 @@ function RootLayoutInner() {
     })();
   }, []);
 
-  // Show onboarding once on first launch (Android only)
+  // First launch: the welcome guide, then (Android only) the permissions
+  // screen. One after the other, so the system's notification prompt comes
+  // after the guide has said what the app does (they used to open together).
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    AsyncStorage.getItem(ONBOARDING_KEY).then(val => {
-      if (!val) {
+    void Promise.all([
+      AsyncStorage.getItem(GUIDE_SEEN_KEY),
+      Platform.OS === 'android' ? AsyncStorage.getItem(ONBOARDING_KEY) : Promise.resolve('1'),
+    ]).then(([guide, onboarding]) => {
+      if (!guide) {
+        onboardingPending.current = !onboarding;
+        setShowGuide(true);
+      } else if (!onboarding) {
         setShowOnboarding(true);
         signal('Onboarding.Shown');
       }
-    });
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -214,6 +226,16 @@ function RootLayoutInner() {
   // All hooks above — safe to return early now
   if (!appReady) return null;
 
+  const handleGuideClose = () => {
+    setShowGuide(false);
+    AsyncStorage.setItem(GUIDE_SEEN_KEY, '1').catch(() => {});
+    if (onboardingPending.current) {
+      onboardingPending.current = false;
+      setShowOnboarding(true);
+      signal('Onboarding.Shown');
+    }
+  };
+
   const handleOnboardingDone = async () => {
     signal('Onboarding.Finished');
     await AsyncStorage.setItem(ONBOARDING_KEY, '1');
@@ -222,6 +244,7 @@ function RootLayoutInner() {
 
   return (
     <ThemeProvider value={navTheme}>
+      <WelcomeGuide visible={showGuide} onClose={handleGuideClose} />
       <PermissionsOnboarding visible={showOnboarding} onDone={handleOnboardingDone} />
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
