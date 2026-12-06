@@ -540,6 +540,7 @@ const LeagueSection = React.memo(function LeagueSection({
   onSelectBasketball: (game: BasketballGame, leagueId: string, yyyymmdd: string) => void;
   colors: ReturnType<typeof useTheme>['colors'];
 }) {
+  const { t } = useLanguage();
   return (
     <View style={[styles.leagueSection, { backgroundColor: colors.card, borderColor: colors.border }]}>
       {/* League header */}
@@ -548,7 +549,13 @@ const LeagueSection = React.memo(function LeagueSection({
           {group.sport === 'football' ? '⚽ ' : '🏀 '}{group.leagueLabel}
         </Text>
         {onToggleStar && (
-          <TouchableOpacity onPress={() => onToggleStar(group.leagueId)} hitSlop={8}>
+          <TouchableOpacity
+            onPress={() => onToggleStar(group.leagueId)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isStarred }}
+            accessibilityLabel={t(isStarred ? 'ux.a11y.unfollowLeague' : 'ux.a11y.followLeague', group.leagueLabel)}
+          >
             <Ionicons
               name={isStarred ? 'star' : 'star-outline'}
               size={16}

@@ -571,4 +571,14 @@ export const en = {
   'ux.row.live':  'LIVE',
   'ux.row.final': 'Final',
   'ux.fav.saveChanges':     'Save changes',
+
+  // Screen reader (TalkBack) labels
+  'ux.a11y.menu':           'Menu',
+  'ux.a11y.close':          'Close',
+  'ux.a11y.back':           'Back',
+  'ux.a11y.clearSearch':    'Clear search',
+  'ux.a11y.alertsFor':      'Alerts for {0}',
+  'ux.a11y.removeFav':      'Remove {0} from favorites',
+  'ux.a11y.followLeague':   'Follow {0}',
+  'ux.a11y.unfollowLeague': 'Unfollow {0}',
 };

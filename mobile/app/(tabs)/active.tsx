@@ -906,7 +906,13 @@ export default function ActiveScreen() {
                     <Text style={[styles.favName, team.paused && { color: C.textMuted }]}>{isHebrew ? teamFullToHe(team.team_name) : team.team_name}</Text>
                     <Text style={styles.rowSub}>{gapLabel(team.notify_at_start, team.max_diff, team.start_quarter, t)}</Text>
                   </View>
-                  <TouchableOpacity onPress={() => togglePauseFav('teams', team.team_id, team.paused ?? false)} style={[styles.favPauseBtn, team.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}>
+                  <TouchableOpacity
+                    onPress={() => togglePauseFav('teams', team.team_id, team.paused ?? false)}
+                    style={[styles.favPauseBtn, team.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: !team.paused }}
+                    accessibilityLabel={t('ux.a11y.alertsFor', isHebrew ? teamFullToHe(team.team_name) : team.team_name)}
+                  >
                     <Text style={[styles.favPauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? t('active.off') : t('active.on')}</Text>
                   </TouchableOpacity>
                 </View>
@@ -924,7 +930,13 @@ export default function ActiveScreen() {
                       ].filter(Boolean).join(' · ')}
                     </Text>
                   </View>
-                  <TouchableOpacity onPress={() => togglePauseFav('players', pid, p.paused ?? false)} style={[styles.favPauseBtn, p.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}>
+                  <TouchableOpacity
+                    onPress={() => togglePauseFav('players', pid, p.paused ?? false)}
+                    style={[styles.favPauseBtn, p.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: !p.paused }}
+                    accessibilityLabel={t('ux.a11y.alertsFor', p.name)}
+                  >
                     <Text style={[styles.favPauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? t('active.off') : t('active.on')}</Text>
                   </TouchableOpacity>
                 </View>
@@ -942,6 +954,8 @@ export default function ActiveScreen() {
                     onPress={() => removeSoccerFavTeam(team.team_id, team.team_name ?? team.team_id)}
                     style={styles.deleteBtn}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('ux.a11y.removeFav', team.team_name ?? team.team_id)}
                   >
                     <Ionicons name="trash-outline" size={16} color={C.red} />
                   </TouchableOpacity>

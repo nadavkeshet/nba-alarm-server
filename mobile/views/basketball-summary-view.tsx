@@ -556,12 +556,12 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
       <View style={[styles.container, { backgroundColor: colors.bg }]}>
         {/* Nav bar */}
         <View style={[styles.navBar, { borderBottomColor: colors.border, paddingTop: Math.max(insets.top, 12) }]}>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+          <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
             <Ionicons name="chevron-down" size={24} color={colors.textPrimary} />
           </TouchableOpacity>
           <Text style={[styles.navTitle, { color: colors.textMuted }]}>{t('ux.game.summary')}</Text>
           {isLive && onSetAlarm ? (
-            <TouchableOpacity onPress={onSetAlarm} hitSlop={8} style={styles.closeBtn}>
+            <TouchableOpacity onPress={onSetAlarm} hitSlop={8} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('alarm.setAlarm')}>
               <Ionicons name="notifications-outline" size={22} color={colors.orange} />
             </TouchableOpacity>
           ) : (

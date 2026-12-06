@@ -195,8 +195,15 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
 export function HamburgerButton() {
   const { open } = useDrawer();
   const { colors } = useTheme();
+  const { t } = useLanguage();
   return (
-    <TouchableOpacity onPress={open} style={styles.hamburger} hitSlop={8}>
+    <TouchableOpacity
+      onPress={open}
+      style={styles.hamburger}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={t('ux.a11y.menu')}
+    >
       <Ionicons name="menu-outline" size={24} color={colors.textPrimary} />
     </TouchableOpacity>
   );

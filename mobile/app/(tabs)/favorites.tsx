@@ -1077,7 +1077,13 @@ export default function FavoritesScreen() {
                     <View style={styles.favCardHeader}>
                       <BballTeamLogo team={allTeams.find(t => t.id === team.team_id)} logoMap={bbLogoMap} size={36} />
                       <Text style={styles.favName}>{isHebrew ? teamFullToHe(team.team_name) : team.team_name}</Text>
-                      <TouchableOpacity onPress={() => togglePauseTeam(team.team_id, team.paused ?? false)} style={[styles.pauseBtn, team.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
+                      <TouchableOpacity
+                        onPress={() => togglePauseTeam(team.team_id, team.paused ?? false)}
+                        style={[styles.pauseBtn, team.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: !team.paused }}
+                        accessibilityLabel={t('ux.a11y.alertsFor', isHebrew ? teamFullToHe(team.team_name) : team.team_name)}
+                      >
                         <Text style={[styles.pauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity onPress={() => removeTeam(team.team_id, isHebrew ? teamFullToHe(team.team_name) : team.team_name)} style={styles.removeBtn}>
@@ -1178,7 +1184,13 @@ export default function FavoritesScreen() {
                   <View key={pid} style={styles.favCard}>
                     <View style={styles.favCardHeader}>
                       <Text style={styles.favName}>{p.name}</Text>
-                      <TouchableOpacity onPress={() => togglePausePlayer(pid, p.paused ?? false)} style={[styles.pauseBtn, p.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
+                      <TouchableOpacity
+                        onPress={() => togglePausePlayer(pid, p.paused ?? false)}
+                        style={[styles.pauseBtn, p.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: !p.paused }}
+                        accessibilityLabel={t('ux.a11y.alertsFor', p.name)}
+                      >
                         <Text style={[styles.pauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity onPress={() => removePlayer(pid, p.name)} style={styles.removeBtn}>
@@ -1279,7 +1291,13 @@ export default function FavoritesScreen() {
                         size={36}
                       />
                       <Text style={styles.favName}>{team.team_name ?? team.team_id}</Text>
-                      <TouchableOpacity onPress={() => togglePauseSoccerTeam(team.team_id)} style={[styles.pauseBtn, edit.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
+                      <TouchableOpacity
+                        onPress={() => togglePauseSoccerTeam(team.team_id)}
+                        style={[styles.pauseBtn, edit.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: !edit.paused }}
+                        accessibilityLabel={t('ux.a11y.alertsFor', team.team_name ?? team.team_id)}
+                      >
                         <Text style={[styles.pauseBtnText, { color: edit.paused ? C.textMuted : C.liveGreen }]}>{edit.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity onPress={() => removeSoccerTeam(team.team_id, team.team_name ?? team.team_id)} style={styles.removeBtn}>
@@ -1627,7 +1645,7 @@ export default function FavoritesScreen() {
               <Text style={styles.modalTitle}>
                 {pickedTeam ? pickedTeam.abbreviation : t('settings.selectTeam')}
               </Text>
-              <TouchableOpacity onPress={closeTeamModal} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closeTeamModal} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -1647,7 +1665,7 @@ export default function FavoritesScreen() {
                     autoCapitalize="none"
                   />
                   {pickerSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => setPickerSearch('')}>
+                    <TouchableOpacity onPress={() => setPickerSearch('')} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                       <Ionicons name="close-circle" size={16} color={C.textMuted} />
                     </TouchableOpacity>
                   )}
@@ -1810,7 +1828,7 @@ export default function FavoritesScreen() {
                     ? t('ux.fav.roster', pickedTeamForPlayer.abbreviation)
                     : t('settings.selectTeam')}
               </Text>
-              <TouchableOpacity onPress={closePlayerModal} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closePlayerModal} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -1830,7 +1848,7 @@ export default function FavoritesScreen() {
                     autoCapitalize="none"
                   />
                   {pickerSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => setPickerSearch('')}>
+                    <TouchableOpacity onPress={() => setPickerSearch('')} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                       <Ionicons name="close-circle" size={16} color={C.textMuted} />
                     </TouchableOpacity>
                   )}
@@ -2062,7 +2080,7 @@ export default function FavoritesScreen() {
             <View style={styles.modalHeader}>
               <View style={{ width: 70 }} />
               <Text style={styles.modalTitle}>{t('ux.fav.addLeague')}</Text>
-              <TouchableOpacity onPress={() => setLeaguePickerVisible(false)} style={styles.closeBtn}>
+              <TouchableOpacity onPress={() => setLeaguePickerVisible(false)} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -2118,7 +2136,7 @@ export default function FavoritesScreen() {
               <Text style={styles.modalTitle}>
                 {pickedSoccerTeam ? pickedSoccerTeam.name : t('ux.fav.addSoccerTeam')}
               </Text>
-              <TouchableOpacity onPress={closeSoccerTeamModal} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closeSoccerTeamModal} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -2137,7 +2155,7 @@ export default function FavoritesScreen() {
                     autoCapitalize="none"
                   />
                   {soccerTeamSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => setSoccerTeamSearch('')}>
+                    <TouchableOpacity onPress={() => setSoccerTeamSearch('')} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                       <Ionicons name="close-circle" size={16} color={C.textMuted} />
                     </TouchableOpacity>
                   )}
@@ -2335,7 +2353,7 @@ export default function FavoritesScreen() {
               <Text style={styles.modalTitle} numberOfLines={1}>
                 {pickedSoccerPlayer ? pickedSoccerPlayer.name : pickedWcTeam ? pickedWcTeam.name : t('ux.fav.addSoccerPlayer')}
               </Text>
-              <TouchableOpacity onPress={closeSoccerPlayerModal} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closeSoccerPlayerModal} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -2356,7 +2374,7 @@ export default function FavoritesScreen() {
                     autoCapitalize="none"
                   />
                   {soccerPlayerSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => setSoccerPlayerSearch('')}>
+                    <TouchableOpacity onPress={() => setSoccerPlayerSearch('')} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                       <Ionicons name="close-circle" size={16} color={C.textMuted} />
                     </TouchableOpacity>
                   )}

@@ -256,7 +256,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                 <Text style={styles.subtitle}>{t('alarm.setAlarmFor')}</Text>
                 <Text style={styles.gameName}>{game.awayTeam} at {game.homeTeam}</Text>
               </View>
-              <TouchableOpacity onPress={handleClose} style={styles.closeBtn}>
+              <TouchableOpacity onPress={handleClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>

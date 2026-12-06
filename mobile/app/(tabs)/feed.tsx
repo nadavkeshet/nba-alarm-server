@@ -542,6 +542,7 @@ export default function FeedScreen() {
           style={[styles.searchPill, { backgroundColor: colors.card, borderColor: colors.border }]}
           onPress={() => setSearchVisible(true)}
           activeOpacity={0.75}
+          accessibilityRole="search"
         >
           <Ionicons name="search-outline" size={15} color={colors.textMuted} />
           <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.4}>
@@ -945,7 +946,12 @@ function SearchFollowsModal({
           <View style={{ flex: 1 }}>
             {/* Header */}
             <View style={[searchStyles.searchBar, { paddingTop: insets.top + 8, borderBottomColor: colors.border }]}>
-              <TouchableOpacity onPress={() => setPreviewTeam(null)} style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
+              <TouchableOpacity
+                onPress={() => setPreviewTeam(null)}
+                style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                accessibilityRole="button"
+                accessibilityLabel={t('ux.a11y.back')}
+              >
                 <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
               </TouchableOpacity>
               {previewTeam.logo
@@ -1083,7 +1089,7 @@ function SearchFollowsModal({
                   autoCorrect={false}
                 />
                 {query.length > 0 && (
-                  <TouchableOpacity onPress={() => setQuery('')} style={{ padding: 8 }}>
+                  <TouchableOpacity onPress={() => setQuery('')} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                     <Ionicons name="close-circle" size={16} color={colors.textMuted} />
                   </TouchableOpacity>
                 )}

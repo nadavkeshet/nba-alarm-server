@@ -238,14 +238,14 @@ export function MatchSummaryView({ match, visible, onClose, onSetAlarm }: Props)
       <View style={[styles.container, { backgroundColor: colors.bg }]}>
         {/* Nav bar — paddingTop ensures button clears camera punch-hole on Android */}
         <View style={[styles.navBar, { borderBottomColor: colors.border, paddingTop: Math.max(insets.top, 12) }]}>
-          <TouchableOpacity onPress={onClose} hitSlop={8}>
+          <TouchableOpacity onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
             <Ionicons name="chevron-down" size={24} color={colors.textPrimary} />
           </TouchableOpacity>
           <Text style={[styles.navTitle, { color: colors.textMuted }]}>
             {league.label}
           </Text>
           {showAlarmBtn ? (
-            <TouchableOpacity onPress={onSetAlarm} hitSlop={8}>
+            <TouchableOpacity onPress={onSetAlarm} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('alarm.setAlarm')}>
               <Ionicons name="notifications-outline" size={22} color={colors.orange} />
             </TouchableOpacity>
           ) : (

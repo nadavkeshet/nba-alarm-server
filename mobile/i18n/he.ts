@@ -571,4 +571,14 @@ export const he = {
   'ux.row.live':  'לייב',
   'ux.row.final': 'סיום',
   'ux.fav.saveChanges':     'שמור שינויים',
+
+  // Screen reader (TalkBack) labels
+  'ux.a11y.menu':           'תפריט',
+  'ux.a11y.close':          'סגור',
+  'ux.a11y.back':           'חזרה',
+  'ux.a11y.clearSearch':    'נקה חיפוש',
+  'ux.a11y.alertsFor':      'התראות עבור {0}',
+  'ux.a11y.removeFav':      'הסר את {0} מהמועדפים',
+  'ux.a11y.followLeague':   'עקוב אחרי {0}',
+  'ux.a11y.unfollowLeague': 'הפסק לעקוב אחרי {0}',
 };

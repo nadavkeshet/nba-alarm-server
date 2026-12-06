@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 
 export interface CompactMatchRowProps {
   // Status column
@@ -51,9 +52,15 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
   watchScore,
 }: CompactMatchRowProps) {
   const { colors, noSpoiler } = useTheme();
+  const { t } = useLanguage();
   const showScore = homeScore != null && awayScore != null;
   const showPens = homePensScore != null && awayPensScore != null;
   const maskScore = noSpoiler && isFinished;
+  // One line for TalkBack: teams, score (unless hidden for no-spoiler) and status.
+  const a11yLabel = [
+    showScore && !maskScore ? `${homeName} ${homeScore}, ${awayName} ${awayScore}` : `${homeName} – ${awayName}`,
+    statusLabel,
+  ].filter(Boolean).join(', ');
   const wsColor = watchScore == null ? colors.textMuted
     : watchScore >= 8 ? '#22c55e'
     : watchScore >= 5 ? '#FF6B00'
@@ -64,6 +71,8 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
       style={[styles.row, { borderBottomColor: colors.borderMuted }]}
       onPress={onRowTap}
       activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel}
     >
       {/* Status column */}
       <View style={styles.statusCol}>
@@ -125,7 +134,14 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
 
       {/* Bell */}
       {!hideBell && (
-        <TouchableOpacity onPress={onBellTap} style={styles.bell} hitSlop={8}>
+        <TouchableOpacity
+          onPress={onBellTap}
+          style={styles.bell}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t('alarm.setAlarm')}
+          accessibilityState={{ selected: hasAlarm }}
+        >
           <Ionicons
             name={hasAlarm ? 'notifications' : 'notifications-outline'}
             size={18}
