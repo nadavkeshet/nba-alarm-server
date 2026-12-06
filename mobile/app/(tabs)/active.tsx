@@ -270,7 +270,7 @@ const LivePill = React.memo(function LivePill({ label, color, bg }: { label: str
 });
 
 /** Format "YYYYMMDD" → e.g. "Apr 4" */
-function formatGameDate(s: string | undefined | null): string | null {
+function formatGameDate(s: string | undefined | null, t: TFunc): string | null {
   if (!s || s.length !== 8) return null;
   const year  = parseInt(s.slice(0, 4), 10);
   const month = parseInt(s.slice(4, 6), 10) - 1;
@@ -281,7 +281,7 @@ function formatGameDate(s: string | undefined | null): string | null {
   if (d.getFullYear() === today.getFullYear() &&
       d.getMonth()    === today.getMonth()    &&
       d.getDate()     === today.getDate()) return null;
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(t('ux.dateLocale'), { month: 'short', day: 'numeric' });
 }
 
 // ─── ActiveScreen ─────────────────────────────────────────────────────────────
@@ -692,9 +692,9 @@ export default function ActiveScreen() {
                   <View style={styles.alarmCardLeft}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <LivePill label={t('active.saved')} color={C.accentBlue} bg="rgba(77,140,245,0.12)" />
-                      {formatGameDate(alarm.game_date) && (
+                      {formatGameDate(alarm.game_date, t) && (
                         <View style={styles.dateBadge}>
-                          <Text style={styles.dateBadgeText}>{formatGameDate(alarm.game_date)}</Text>
+                          <Text style={styles.dateBadgeText}>{formatGameDate(alarm.game_date, t)}</Text>
                         </View>
                       )}
                     </View>
@@ -1043,7 +1043,7 @@ export default function ActiveScreen() {
                   <Text style={styles.trophyTitle}>{hit.title}</Text>
                   <Text style={styles.trophyBody}>{hit.body}</Text>
                   <Text style={styles.trophyTime}>
-                    {new Date(hit.receivedAt).toLocaleDateString(undefined, {
+                    {new Date(hit.receivedAt).toLocaleDateString(t('ux.dateLocale'), {
                       month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
                     })}
                   </Text>

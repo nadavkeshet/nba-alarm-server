@@ -21,7 +21,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
 import { useTheme } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
+import { useLanguage, type TFunc } from '../../context/LanguageContext';
 import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { RefreshBar } from '../../components/refresh-bar';
@@ -643,10 +643,10 @@ export default function FeedScreen() {
 
 // ── Search modal ──────────────────────────────────────────────────────────────
 
-function _formatKickoff(kickoff: string | null | undefined): string {
+function _formatKickoff(kickoff: string | null | undefined, t: TFunc): string {
   if (!kickoff) return '—';
   const d = new Date(kickoff);
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(t('ux.dateLocale'), { month: 'short', day: 'numeric' });
 }
 
 function _compLabel(comp: string | null | undefined): string {
@@ -913,7 +913,7 @@ function SearchFollowsModal({
     const drew = isFinal && myScore === oppScore;
     return (
       <View key={key} style={[searchStyles.matchRow, { borderBottomColor: colors.border }]}>
-        <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(g.date)}</Text>
+        <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(g.date, t)}</Text>
         <View style={{ flex: 1 }}>
           <Text style={[searchStyles.matchName, { color: colors.textPrimary }]} numberOfLines={1}>
             {isHome ? 'vs' : '@'} <Text style={{ fontWeight: '700' }}>{opp}</Text>
@@ -978,7 +978,7 @@ function SearchFollowsModal({
                       const opp = isHome ? m.away?.name : m.home?.name;
                       return (
                         <View key={m.id} style={[searchStyles.matchRow, { borderBottomColor: colors.border }]}>
-                          <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(m.kickoff)}</Text>
+                          <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(m.kickoff, t)}</Text>
                           <View style={{ flex: 1 }}>
                             <Text style={[searchStyles.matchName, { color: colors.textPrimary }]} numberOfLines={1}>
                               {isHome ? 'vs' : '@'} <Text style={{ fontWeight: '700' }}>{opp}</Text>
@@ -1010,7 +1010,7 @@ function SearchFollowsModal({
                       const drew = myScore != null && oppScore != null && myScore === oppScore;
                       return (
                         <View key={m.id} style={[searchStyles.matchRow, { borderBottomColor: colors.border }]}>
-                          <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(m.kickoff)}</Text>
+                          <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(m.kickoff, t)}</Text>
                           <View style={{ flex: 1 }}>
                             <Text style={[searchStyles.matchName, { color: colors.textPrimary }]} numberOfLines={1}>
                               {isHome ? 'vs' : '@'} <Text style={{ fontWeight: '700' }}>{opp}</Text>

@@ -285,7 +285,7 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
 
   const league = LeagueCatalog.info(match.competition);
   const kickoffStr = match.kickoff
-    ? new Date(match.kickoff).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
+    ? new Date(match.kickoff).toLocaleString(t('ux.dateLocale'), { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
     : '';
 
   const band = thresholdBand(dramaThreshold);

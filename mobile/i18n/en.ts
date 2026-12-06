@@ -581,4 +581,7 @@ export const en = {
   'ux.a11y.removeFav':      'Remove {0} from favorites',
   'ux.a11y.followLeague':   'Follow {0}',
   'ux.a11y.unfollowLeague': 'Unfollow {0}',
+
+  // Locale for dates (month and day names follow the app language)
+  'ux.dateLocale': 'en-US',
 };

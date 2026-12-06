@@ -581,4 +581,7 @@ export const he = {
   'ux.a11y.removeFav':      'הסר את {0} מהמועדפים',
   'ux.a11y.followLeague':   'עקוב אחרי {0}',
   'ux.a11y.unfollowLeague': 'הפסק לעקוב אחרי {0}',
+
+  // Locale for dates (month and day names follow the app language)
+  'ux.dateLocale': 'he-IL',
 };

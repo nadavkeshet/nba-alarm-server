@@ -16,7 +16,8 @@ export function todayStr(): string {
   return localDateStr(new Date());
 }
 
-/** Today / Tomorrow / Yesterday (translated), else a short local date. */
+/** Today / Tomorrow / Yesterday (translated), else a short date in the app's
+ *  language (it followed the phone's language before). */
 export function dateLabel(yyyymmdd: string, t: (k: string) => string): string {
   const today = todayStr();
   const y = parseInt(yyyymmdd.slice(0, 4), 10);
@@ -31,7 +32,7 @@ export function dateLabel(yyyymmdd: string, t: (k: string) => string): string {
   if (yyyymmdd === today) return t('home.today');
   if (date.toDateString() === tomorrow.toDateString()) return t('home.tomorrow');
   if (date.toDateString() === yesterday.toDateString()) return t('home.yesterday');
-  return date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  return date.toLocaleDateString(t('ux.dateLocale'), { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 /** Local days from `daysBack` days ago to `daysForward` days ahead, oldest first. */
