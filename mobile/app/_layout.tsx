@@ -25,6 +25,7 @@ import 'react-native-reanimated';
 import { triggerStop } from '../alarmSoundHandler';
 import { PermissionsOnboarding } from '../components/permissions-onboarding';
 import { WelcomeGuide } from '../components/welcome-guide';
+import { useReduceMotion } from '../hooks/use-reduce-motion';
 import { ErrorBoundary } from '../components/error-boundary';
 import { ThemeProvider as AppThemeProvider, useTheme } from '../context/ThemeContext';
 import { LanguageProvider, useLanguage } from '../context/LanguageContext';
@@ -67,6 +68,7 @@ function RootLayoutInner() {
   const { ready: langReady }  = useLanguage();
   const [confetti, setConfetti] = useState(false);
   const confettiTimer   = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reduceMotion = useReduceMotion();
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   // Set when the permissions screen should follow the guide.
@@ -252,7 +254,7 @@ function RootLayoutInner() {
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
 
       {/* Confetti overlay — rendered above all tabs, pointer-events none so it doesn't block UI */}
-      {confetti && (
+      {confetti && !reduceMotion && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <ConfettiCannon
             count={90}

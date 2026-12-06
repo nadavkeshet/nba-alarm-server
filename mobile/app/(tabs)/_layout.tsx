@@ -14,6 +14,7 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
+import { useReduceMotion } from '../../hooks/use-reduce-motion';
 
 export const unstable_settings = { initialRouteName: 'feed' };
 
@@ -51,14 +52,16 @@ function TabIcon({ focused, children }: { focused: boolean; children: React.Reac
   const scale     = useSharedValue(1);
   const translateY = useSharedValue(0);
   const mounted   = useRef(false);
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
     if (!mounted.current) { mounted.current = true; return; }
-    if (focused) {
+    // The little bounce is decoration: skip it with reduced motion.
+    if (focused && !reduceMotion) {
       scale.value      = withSequence(withTiming(1.15, { duration: 0 }), withSpring(1, { damping: 14, stiffness: 200 }));
       translateY.value = withSequence(withTiming(-3,  { duration: 0 }), withSpring(0, { damping: 14, stiffness: 200 }));
     }
-  }, [focused]);
+  }, [focused, reduceMotion, scale, translateY]);
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }, { translateY: translateY.value }],

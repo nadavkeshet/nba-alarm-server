@@ -8,6 +8,7 @@ import { useTheme, type AppColors } from '../../context/ThemeContext';
 import { useLanguage, type TFunc } from '../../context/LanguageContext';
 import { friendlyError } from '../../utils/errors';
 import { ConfirmDialog, type ConfirmRequest } from '../../components/confirm-dialog';
+import { useReduceMotion } from '../../hooks/use-reduce-motion';
 import { BatteryWarningCard } from '../../components/battery-card';
 import {
   Animated,
@@ -225,20 +226,26 @@ const pulsingBorderStyle = { ...StyleSheet.absoluteFillObject, borderRadius: 12,
 
 const PulsingCard = React.memo(function PulsingCard({ children, cardStyle }: { children: React.ReactNode; cardStyle: object }) {
   const pulse = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
+    // With reduced motion the bright border just stays on.
+    if (reduceMotion) { pulse.setValue(1); return; }
     // Defer animation start until after the tab-switch interaction completes
     // so it doesn't compete with the navigation gesture on the JS thread
+    let loop: Animated.CompositeAnimation | null = null;
     const handle = InteractionManager.runAfterInteractions(() => {
-      Animated.loop(
+      loop = Animated.loop(
         Animated.sequence([
           Animated.timing(pulse, { toValue: 1, duration: 1400, useNativeDriver: true }),
           Animated.timing(pulse, { toValue: 0, duration: 1400, useNativeDriver: true }),
         ]),
-      ).start();
+      );
+      loop.start();
     });
-    return () => { handle.cancel(); };
-  }, [pulse]);
+    // Stop the loop too: it used to keep running after the card was gone.
+    return () => { handle.cancel(); loop?.stop(); };
+  }, [pulse, reduceMotion]);
 
   return (
     // Base card keeps a faint static border; the bright border fades in/out

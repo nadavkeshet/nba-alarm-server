@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
+import { useReduceMotion } from '../hooks/use-reduce-motion';
 
 // Grey placeholders in the app's colours, shown while a screen's first data
 // loads, in the shape of what is coming, so the screen doesn't jump from a
@@ -8,10 +9,12 @@ import { useTheme } from '../context/ThemeContext';
 
 // ─── Pulse ────────────────────────────────────────────────────────────────────
 
-/** One slow fade loop, shared by everything inside it. */
+/** One slow fade loop, shared by everything inside it (still with reduced motion). */
 function usePulse(): Animated.Value {
+  const reduceMotion = useReduceMotion();
   const opacity = useRef(new Animated.Value(0.45)).current;
   useEffect(() => {
+    if (reduceMotion) { opacity.setValue(0.65); return; }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, { toValue: 0.9,  duration: 750, useNativeDriver: true }),
@@ -20,7 +23,7 @@ function usePulse(): Animated.Value {
     );
     loop.start();
     return () => loop.stop();
-  }, [opacity]);
+  }, [opacity, reduceMotion]);
   return opacity;
 }
 
