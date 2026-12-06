@@ -76,7 +76,7 @@ def world(monkeypatch):
         sleeps.append(seconds)
         raise _StopPoller
 
-    monkeypatch.setattr(main.asyncio, "sleep", stop_after_cycle)
+    monkeypatch.setattr(main, "_poller_sleep", stop_after_cycle)
 
     def now(iso):
         _Clock.frozen = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc)

@@ -67,7 +67,7 @@ def poller(monkeypatch):
     async def stop_after_cycle(_seconds):
         raise _StopPoller
 
-    monkeypatch.setattr(main.asyncio, "sleep", stop_after_cycle)
+    monkeypatch.setattr(main, "_poller_sleep", stop_after_cycle)
 
     def add(n=1, *, game="G1", league="nba", threshold=5, condition="score_diff",
             date=None, user_prefix="user"):
@@ -163,3 +163,96 @@ def test_one_boxscore_fetch_per_game_for_player_alarms(poller):
     poller["run_cycle"]()
 
     assert sorted(poller["summary_fetches"]) == ["G1", "G2"]
+
+
+# ── A new alarm wakes a sleeping poller ─────────────────────────────────────
+
+_REAL_POLLER_SLEEP = main._poller_sleep
+
+
+def test_alarm_set_mid_game_fires_without_waiting_out_the_long_sleep(poller, monkeypatch):
+    """With no alarm to watch the poller sleeps until shortly before the next
+    game, up to an hour. An alarm set during a live game must not wait for it:
+    on 2026-12-06 a Q4 alarm set at the end of Q3 never rang."""
+    monkeypatch.setattr(main, "_poller_sleep", _REAL_POLLER_SLEEP)
+    next_game = datetime.now(timezone.utc) + timedelta(hours=3)
+    monkeypatch.setattr(main, "next_game_start", lambda leagues=None: next_game)
+    # Q4 under way, gap 18, alarm "gap <= 20 from Q4".
+    poller["scoreboards"] = {"winner_league": [_game("G1", period=4, home=72, away=54)]}
+
+    async def scenario():
+        task = asyncio.create_task(main._alarm_poller())
+        await asyncio.sleep(0.3)                   # first cycle: nothing to watch
+        assert poller["pushes"] == []
+        poller["add"](game="G1", league="winner_league", threshold=20)
+        main._wake_alarm_poller()                  # what the endpoints now do
+        for _ in range(100):
+            if poller["pushes"]:
+                break
+            await asyncio.sleep(0.05)
+        task.cancel()
+
+    asyncio.run(scenario())
+
+    assert len(poller["pushes"]) == 1
+
+
+def test_wake_from_another_thread_ends_the_sleep():
+    """/set_alarm is a plain def, so FastAPI runs it on a worker thread."""
+    import threading
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        main._poller_loop, main._poller_wake = loop, asyncio.Event()
+        start = loop.time()
+        threading.Timer(0.05, main._wake_alarm_poller).start()
+        await _REAL_POLLER_SLEEP(3600)
+        return loop.time() - start
+
+    try:
+        assert asyncio.run(scenario()) < 5
+    finally:
+        main._poller_loop, main._poller_wake = None, None
+
+
+def test_wake_before_the_poller_starts_is_a_no_op(monkeypatch):
+    monkeypatch.setattr(main, "_poller_loop", None)
+    monkeypatch.setattr(main, "_poller_wake", None)
+    main._wake_alarm_poller()          # must not raise
+
+
+def _alarm_endpoints_env(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                           poolclass=StaticPool)
+    main._Base.metadata.create_all(engine)
+    monkeypatch.setattr(main, "engine", engine)
+    monkeypatch.setattr(main, "save_push_token", lambda *a, **k: None)
+    monkeypatch.setattr(main, "_league_for_alarm", lambda *a: "winner_league")
+    monkeypatch.setattr(main, "_resolve_monitor_game_id", lambda gid, *a: gid)
+    monkeypatch.setattr(main, "start_radar_job", lambda: None)
+    wakes = []
+    monkeypatch.setattr(main, "_wake_alarm_poller", lambda: wakes.append(1))
+    return wakes
+
+
+def test_start_alarm_wakes_the_poller(monkeypatch):
+    wakes = _alarm_endpoints_env(monkeypatch)
+    asyncio.run(main.start_alarm(main.AlarmRequest(
+        game_id="G1", game_name="JER at HER", max_diff=20, start_quarter=4,
+        push_token="tok")))
+    assert wakes == [1]
+
+
+def test_start_player_alarm_wakes_the_poller(monkeypatch):
+    wakes = _alarm_endpoints_env(monkeypatch)
+    asyncio.run(main.start_player_alarm(main.PlayerAlarmRequest(
+        game_id="G1", game_name="JER at HER", player_id="P1", player_name="Player",
+        push_token="tok")))
+    assert wakes == [1]
+
+
+def test_set_alarm_wakes_the_poller(monkeypatch):
+    wakes = _alarm_endpoints_env(monkeypatch)
+    main.set_alarm(main.SetAlarmRequest(
+        user_token="tok", target_id="G1", condition_type="score_diff", threshold=20))
+    assert wakes == [1]
