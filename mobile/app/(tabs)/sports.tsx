@@ -75,6 +75,9 @@ interface DateGroup {
 // ── Main component ────────────────────────────────────────────────────────────
 
 const DAYS_BACK_INITIAL = 1;
+/** Pull-to-refresh keeps its spinner until the data is back, but no longer
+ *  than this; past it the thin bar at the top carries on alone. */
+const PULL_SPINNER_MAX_MS = 5000;
 const DAYS_FORWARD      = 7;
 const DAYS_BACK_LOAD    = 7;
 const MAX_DAYS_BACK     = 30;
@@ -307,7 +310,12 @@ export default function SportsScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    loadAllGames(daysBackRef.current, { silent: true }); // fire-and-forget
+    // The spinner stays until the load is done (it used to stop at once),
+    // capped so a slow source can't hold it.
+    await Promise.race([
+      loadAllGames(daysBackRef.current, { silent: true }).catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, PULL_SPINNER_MAX_MS)),
+    ]);
     setRefreshing(false);
   };
 

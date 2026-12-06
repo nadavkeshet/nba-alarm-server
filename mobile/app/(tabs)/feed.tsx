@@ -87,6 +87,9 @@ interface DateGroup {
 
 const FEED_CACHE_KEY   = 'feed_cache_v3';
 const FOOTBALL_BROWSE_CACHE_KEY = 'football_browse_cache_v2';
+/** Pull-to-refresh keeps its spinner until the data is back, but no longer
+ *  than this; past it the thin bar at the top carries on alone. */
+const PULL_SPINNER_MAX_MS = 5000;
 
 interface FeedCache { dateGroups: DateGroup[]; followKey: string; savedAt: number; }
 
@@ -498,10 +501,14 @@ export default function FeedScreen() {
     setRefreshing(true);
     const store = await getFollowStore().catch(() => followStore!);
     setFollowStore(store);
-    // Fire-and-forget: data merges in silently via the flush interval.
-    // Spinner stops immediately — no waiting for all ~80 requests to finish.
+    // Data merges in as it arrives. The spinner stays until the load is done
+    // (it used to stop at once, before anything had refreshed), capped so a
+    // slow source can't hold it.
     if (store && hasAnyFollow(store)) {
-      loadMatches(store, { silent: true, seed: dateGroupsRef.current });
+      await Promise.race([
+        loadMatches(store, { silent: true, seed: dateGroupsRef.current }).catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, PULL_SPINNER_MAX_MS)),
+      ]);
     }
     setRefreshing(false);
   };
@@ -556,7 +563,14 @@ export default function FeedScreen() {
         </View>
       ) : (
         <ScrollView
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.orange}
+              colors={[colors.orange]}
+            />
+          }
           showsVerticalScrollIndicator={false}
         >
           {dateGroups.map(dayGroup => (
