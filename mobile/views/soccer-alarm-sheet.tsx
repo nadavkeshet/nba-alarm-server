@@ -284,8 +284,9 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
   };
 
   const league = LeagueCatalog.info(match.competition);
+  // Day and month in the app's language; the clock as the phone shows it.
   const kickoffStr = match.kickoff
-    ? new Date(match.kickoff).toLocaleString(t('ux.dateLocale'), { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
+    ? `${new Date(match.kickoff).toLocaleDateString(t('ux.dateLocale'), { month: 'short', day: 'numeric' })}, ${new Date(match.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     : '';
 
   const band = thresholdBand(dramaThreshold);
