@@ -587,4 +587,6 @@ export const en = {
 
   // Schedule could not be refreshed
   'ux.offline.strip': "Can't refresh right now. Showing the games saved earlier.",
+  'ux.q.last5Short':        "Last 5'",
+  'ux.lastMin':             "Last {0}'",
 };

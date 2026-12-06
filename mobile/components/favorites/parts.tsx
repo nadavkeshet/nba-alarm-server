@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import Slider from '@react-native-community/slider';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { Animated, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import { TeamBadge } from '../TeamBadge';
 import { LeagueCatalog } from '../../services/league-catalog';
@@ -11,6 +12,7 @@ import type { CachedTeam, IoniconName } from './types';
 import type { FavStyles } from './styles';
 
 export const QRow = React.memo(function QRow({ value, onChange, quarters = ['1', '2', '3', '4', '5'], styles }: { value: string; onChange: (q: string) => void; quarters?: string[]; styles: FavStyles }) {
+  const { t } = useLanguage();
   return (
     <View style={styles.quarterRow}>
       {quarters.map(q => (
@@ -19,7 +21,7 @@ export const QRow = React.memo(function QRow({ value, onChange, quarters = ['1',
           style={[styles.qBtn, value === q && styles.qBtnActive]}
           onPress={() => onChange(q)}
         >
-          <Text style={[styles.qBtnText, value === q && styles.qBtnTextActive]}>{q === '5' ? "Last 5'" : `Q${q}`}</Text>
+          <Text style={[styles.qBtnText, value === q && styles.qBtnTextActive]}>{q === '5' ? t('ux.q.last5Short') : `Q${q}`}</Text>
         </TouchableOpacity>
       ))}
     </View>

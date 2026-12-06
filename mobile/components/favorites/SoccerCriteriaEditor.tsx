@@ -2,7 +2,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import type { AppColors } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
+import { useLanguage, type TFunc } from '../../context/LanguageContext';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { BasketballToggle } from '../basketball-toggle';
@@ -21,7 +21,7 @@ export function SoccerCriteriaEditor({
   onChangeConfig: (c: SoccerFollowConfig) => void;
   onChangeNotifyAtKickoff: (v: boolean) => void;
   colors: AppColors;
-  t: (k: string) => string;
+  t: TFunc;
 }) {
   // Football-themed toggle — green ⚽ instead of orange 🏀
   const FbToggle = (props: React.ComponentProps<typeof BasketballToggle>) =>
@@ -108,7 +108,7 @@ export function SoccerCriteriaEditor({
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
               {[15, 30, 45].map(m => (
                 <TouchableOpacity key={m} style={pill(ld.last_minutes === m)} onPress={() => setLd({ ...ld, last_minutes: m })}>
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: ld.last_minutes === m ? '#fff' : colors.textMuted }}>Last {m}&apos;</Text>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: ld.last_minutes === m ? '#fff' : colors.textMuted }}>{t('ux.lastMin', m)}</Text>
                 </TouchableOpacity>
               ))}
             </View>

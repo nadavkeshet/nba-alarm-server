@@ -13,7 +13,7 @@ import { Image } from 'expo-image';
 import Slider from '@react-native-community/slider';
 
 import { useTheme } from '../context/ThemeContext';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage, type TFunc } from '../context/LanguageContext';
 import { friendlyError } from '../utils/errors';
 import * as Haptics from 'expo-haptics';
 import { BasketballToggle } from '../components/basketball-toggle';
@@ -511,7 +511,7 @@ function MatchAlarmTab({
   cpPenalty: boolean; onCpPenalty: (v: boolean) => void;
   bcSensitivity: 'low' | 'medium' | 'high'; onBcSensitivity: (v: 'low' | 'medium' | 'high') => void;
   band: string; bandColor: string;
-  colors: ReturnType<typeof useTheme>['colors']; t: (k: string) => string;
+  colors: ReturnType<typeof useTheme>['colors']; t: TFunc;
 }) {
   return (
     <View style={styles.section}>
@@ -647,7 +647,7 @@ function MatchAlarmTab({
                     <TouchableOpacity key={m}
                       style={[styles.minuteBtn, { borderColor: colors.border }, ldLastMin === m && { backgroundColor: colors.orange, borderColor: colors.orange }]}
                       onPress={() => onChangeLdLastMin(m)}>
-                      <Text style={[styles.minuteBtnTxt, { color: ldLastMin === m ? '#fff' : colors.textMuted }]}>Last {m}'</Text>
+                      <Text style={[styles.minuteBtnTxt, { color: ldLastMin === m ? '#fff' : colors.textMuted }]}>{t('ux.lastMin', m)}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>

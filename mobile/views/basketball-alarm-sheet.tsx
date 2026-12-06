@@ -360,7 +360,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                           onPress={() => setStartQuarter(q)}
                         >
                           <Text style={[styles.quarterText, startQuarter === q && styles.quarterTextActive]}>
-                            {q === '5' ? "Last 5'" : `Q${q}`}
+                            {q === '5' ? t('ux.q.last5Short') : `Q${q}`}
                           </Text>
                         </TouchableOpacity>
                       ))}
