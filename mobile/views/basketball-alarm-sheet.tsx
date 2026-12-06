@@ -359,7 +359,12 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                           style={[styles.quarterBtn, startQuarter === q && styles.quarterBtnActive]}
                           onPress={() => setStartQuarter(q)}
                         >
-                          <Text style={[styles.quarterText, startQuarter === q && styles.quarterTextActive]}>
+                          <Text
+                            style={[styles.quarterText, startQuarter === q && styles.quarterTextActive]}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.7}
+                          >
                             {q === '5' ? t('ux.q.last5Short') : `Q${q}`}
                           </Text>
                         </TouchableOpacity>
@@ -615,7 +620,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
 
   quarterRow: { flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 20 },
   quarterBtn: {
-    flex: 1, height: 46, borderRadius: 10,
+    flex: 1, height: 46, borderRadius: 10, paddingHorizontal: 4,
     backgroundColor: C.bg, justifyContent: 'center', alignItems: 'center',
     borderWidth: 1, borderColor: C.border,
   },
