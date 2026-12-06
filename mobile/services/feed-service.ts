@@ -60,6 +60,29 @@ export interface FeedItem {
 // shouldn't leave the request hanging forever.
 const FEED_TIMEOUT_MS = 45_000;
 
+// ── Reachability ──────────────────────────────────────────────────────────────
+// Whether the last /feed request came back with data. Feed and Sports keep
+// showing the saved schedule when it doesn't, so they show a thin line saying
+// so; otherwise a live game's minute just stops moving with no explanation.
+let feedReachable = true;
+const reachListeners = new Set<() => void>();
+
+function setFeedReachable(value: boolean): void {
+  if (value === feedReachable) return;
+  feedReachable = value;
+  reachListeners.forEach(listener => listener());
+}
+
+/** For useSyncExternalStore. */
+export function subscribeFeedReachable(listener: () => void): () => void {
+  reachListeners.add(listener);
+  return () => { reachListeners.delete(listener); };
+}
+
+export function isFeedReachable(): boolean {
+  return feedReachable;
+}
+
 function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
@@ -90,7 +113,11 @@ export async function fetchFeed(
     const res = await apiGet(`/feed?${query}`, { signal: ctrl.signal });
     if (!res.ok) throw new Error(`/feed ${res.status}`);
     const data = (await res.json()) as { items?: FeedItem[] };
+    setFeedReachable(true);
     return data.items ?? [];
+  } catch (e) {
+    setFeedReachable(false);
+    throw e;
   } finally {
     clearTimeout(timer);
   }

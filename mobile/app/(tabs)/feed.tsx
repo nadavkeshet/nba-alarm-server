@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -28,6 +28,7 @@ import { RefreshBar } from '../../components/refresh-bar';
 import { CompactMatchRow } from '../../components/compact-match-row';
 import { SkeletonMatchList } from '../../components/skeleton-card';
 import { useScrollToToday } from '../../hooks/use-scroll-to-today';
+import { OfflineStrip } from '../../components/offline-strip';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
 import { WC2026_SEARCH_TEAMS, WC2026_TEAMS } from '../../data/wc2026-teams';
@@ -38,11 +39,13 @@ import {
   bballRows,
   fetchFeed,
   getWatchScores,
+  isFeedReachable,
   keepWatchScores,
   latestBballGame,
   latestSoccerMatch,
   rangesTodayFirst,
   soccerNeedsLiveRefresh,
+  subscribeFeedReachable,
   withWatchScores,
 } from '../../services/feed-service';
 import type { BballGameRow, FeedItem } from '../../services/feed-service';
@@ -525,6 +528,7 @@ export default function FeedScreen() {
     else setSelectedBball({ game, leagueId, yyyymmdd });
   }, []);
 
+  const feedReachable = useSyncExternalStore(subscribeFeedReachable, isFeedReachable);
   // Open on today, not on the past days above it.
   const { scrollRef, onScrollBeginDrag, onAnchorLayout } = useScrollToToday();
   const today = todayStr();
@@ -558,6 +562,7 @@ export default function FeedScreen() {
       </TabHeader>
 
       <SportFilterPills value={sportFilter} onChange={setSportFilter} />
+      <OfflineStrip visible={!feedReachable && hasAnyFavorite} />
       <RefreshBar visible={bgRefreshing} />
 
       {loading ? (

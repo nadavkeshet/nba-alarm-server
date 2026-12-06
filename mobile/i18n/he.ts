@@ -584,4 +584,7 @@ export const he = {
 
   // Locale for dates (month and day names follow the app language)
   'ux.dateLocale': 'he-IL',
+
+  // Schedule could not be refreshed
+  'ux.offline.strip': 'אי אפשר לרענן כרגע. מוצגים המשחקים שנשמרו קודם.',
 };

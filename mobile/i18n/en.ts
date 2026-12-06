@@ -584,4 +584,7 @@ export const en = {
 
   // Locale for dates (month and day names follow the app language)
   'ux.dateLocale': 'en-US',
+
+  // Schedule could not be refreshed
+  'ux.offline.strip': "Can't refresh right now. Showing the games saved earlier.",
 };

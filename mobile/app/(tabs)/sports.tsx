@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -27,8 +27,10 @@ import {
   bballRows,
   fetchFeed,
   getWatchScores,
+  isFeedReachable,
   rangesTodayFirst,
   soccerNeedsLiveRefresh,
+  subscribeFeedReachable,
   keepWatchScores,
   latestBballGame,
   latestSoccerMatch,
@@ -51,6 +53,7 @@ import { BasketballAlarmSheet } from '../../views/basketball-alarm-sheet';
 import { SoccerAlarmSheet } from '../../views/soccer-alarm-sheet';
 import { dateLabel, dateRange, localDateStr, todayStr } from '../../utils/dates';
 import { useScrollToToday } from '../../hooks/use-scroll-to-today';
+import { OfflineStrip } from '../../components/offline-strip';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
@@ -355,6 +358,7 @@ export default function SportsScreen() {
     const updated = await getFollowStore();
     setFollowStore(updated);
   }, [followStore]);
+  const feedReachable = useSyncExternalStore(subscribeFeedReachable, isFeedReachable);
   // Open on today, not on the past days above it.
   const { scrollRef, onScrollBeginDrag, onAnchorLayout } = useScrollToToday();
   const today = todayStr();
@@ -375,6 +379,7 @@ export default function SportsScreen() {
 
       {/* Sport filter pills */}
       <SportFilterPills value={sportFilter} onChange={handleFilterChange} />
+      <OfflineStrip visible={!feedReachable} />
       <RefreshBar visible={bgRefreshing} />
 
       {/* Content */}
