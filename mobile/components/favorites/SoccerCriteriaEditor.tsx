@@ -2,6 +2,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import type { AppColors } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { BasketballToggle } from '../basketball-toggle';
@@ -26,6 +27,7 @@ export function SoccerCriteriaEditor({
   const FbToggle = (props: React.ComponentProps<typeof BasketballToggle>) =>
     <BasketballToggle {...props} emoji="⚽" />;
 
+  const { isHebrew } = useLanguage();
   const dr = config.drama_radar   ?? { enabled: true,  threshold: 7.0 };
   const ld = config.late_drama    ?? { enabled: false, max_diff: 1, last_minutes: 15 };
   const mm = config.match_moments ?? { enabled: false, kickoff: true, goals: true, halftime: true, second_half: true, red_cards: true, penalties: true, match_end: true, lineups: false, reminder_minutes: 0, alert_type: 'silent' as const };
@@ -45,7 +47,7 @@ export function SoccerCriteriaEditor({
   const drBandColor = dr.threshold >= 8 ? colors.orange : dr.threshold >= 5 ? colors.accentBlue : colors.textMuted;
   const card = { backgroundColor: colors.card, borderRadius: 10, borderWidth: 1 as const, borderColor: colors.border, padding: 12, marginBottom: 6 };
   const row  = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10 };
-  const lbl  = { fontSize: 10 as const, fontWeight: '800' as const, color: colors.textMuted, letterSpacing: 1.5, marginTop: 10, marginBottom: 2 } as const;
+  const lbl  = { fontSize: 10 as const, fontWeight: '800' as const, color: colors.textMuted, letterSpacing: isHebrew ? 0 : 1.5, marginTop: 10, marginBottom: 2 } as const;
   const pill = (active: boolean) => ({
     flex: 1 as const, paddingVertical: 9, borderRadius: 10, borderWidth: 1 as const,
     alignItems: 'center' as const,

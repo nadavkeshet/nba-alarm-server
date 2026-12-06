@@ -45,7 +45,7 @@ const ALARM_SOUNDS = [
 export default function SettingsScreen() {
   const { colors: C, mode: themeMode, toggleTheme, noSpoiler, toggleNoSpoiler } = useTheme();
   const { t, lang, toggleLanguage } = useLanguage();
-  const styles = useMemo(() => makeStyles(C), [C]);
+  const styles = useMemo(() => makeStyles(C, lang === 'he'), [C, lang]);
 
   const [userToken, setUserToken]           = useState('');
   const [guideVisible, setGuideVisible]         = useState(false);
@@ -341,7 +341,8 @@ export default function SettingsScreen() {
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
 
-function makeStyles(C: AppColors) {
+// Hebrew drops the letter spacing that suits Latin capitals.
+function makeStyles(C: AppColors, isHebrew: boolean) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: C.bg },
     header: {
@@ -359,7 +360,7 @@ function makeStyles(C: AppColors) {
     },
     sectionTitle: {
       fontSize: 11, fontWeight: '800', color: C.textMuted,
-      letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 12,
+      letterSpacing: isHebrew ? 0 : 1.2, textTransform: 'uppercase', marginBottom: 12,
     },
     sectionDesc: {
       fontSize: 13, color: C.textMuted, marginBottom: 12, lineHeight: 18,
@@ -430,7 +431,7 @@ function makeStyles(C: AppColors) {
       color: C.textMuted, fontSize: 12, textDecorationLine: 'underline',
     },
     contactTitle: {
-      color: C.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 10, fontWeight: '600', letterSpacing: 1,
+      color: C.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 10, fontWeight: '600', letterSpacing: isHebrew ? 0 : 1,
     },
     contactRow: {
       flexDirection: 'row', justifyContent: 'center', gap: 24, marginBottom: 8,

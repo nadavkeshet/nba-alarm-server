@@ -77,7 +77,7 @@ const SETTINGS_CACHE_KEY = 'fav_settings_cache_v1';
 export default function FavoritesScreen() {
   const { colors: C } = useTheme();
   const { t, isHebrew } = useLanguage();
-  const styles = useMemo(() => makeStyles(C), [C]);
+  const styles = useMemo(() => makeStyles(C, isHebrew), [C, isHebrew]);
   const insets = useSafeAreaInsets();
   const [userToken, setUserToken]       = useState('');
   const [tokenLoaded, setTokenLoaded]   = useState(false);

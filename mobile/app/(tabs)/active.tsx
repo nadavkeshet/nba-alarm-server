@@ -214,6 +214,7 @@ const pillStyles = StyleSheet.create({
   pill:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 6 },
   pillDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
   pillText:{ fontSize: 10, fontWeight: '900' as const, letterSpacing: 1 },
+  pillTextHe: { letterSpacing: 0 },
 });
 
 const cardLiveStyle = { flexDirection: 'row' as const, alignItems: 'center' as const, backgroundColor: 'rgba(255,107,0,0.04)', borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255,107,0,0.25)', padding: 12 };
@@ -251,10 +252,11 @@ const PulsingCard = React.memo(function PulsingCard({ children, cardStyle }: { c
 // ─── Status Pills ─────────────────────────────────────────────────────────────
 
 const LivePill = React.memo(function LivePill({ label, color, bg }: { label: string; color: string; bg: string }) {
+  const { isHebrew } = useLanguage();
   return (
     <View style={[pillStyles.pill, { backgroundColor: bg }]}>
       <View style={[pillStyles.pillDot, { backgroundColor: color }]} />
-      <Text style={[pillStyles.pillText, { color }]}>{label}</Text>
+      <Text style={[pillStyles.pillText, { color }, isHebrew && pillStyles.pillTextHe]}>{label}</Text>
     </View>
   );
 });
@@ -278,8 +280,8 @@ function formatGameDate(s: string | undefined | null): string | null {
 
 export default function ActiveScreen() {
   const { colors: C } = useTheme();
-  const styles = useMemo(() => makeStyles(C), [C]);
   const { t, isHebrew } = useLanguage();
+  const styles = useMemo(() => makeStyles(C, isHebrew), [C, isHebrew]);
   const [data, setData]           = useState<ActiveMonitors | null>(null);
   const [loading, setLoading]     = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -1037,7 +1039,9 @@ export default function ActiveScreen() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const makeStyles = (C: AppColors) => StyleSheet.create({
+// Letter spacing and italics suit Latin capitals; in Hebrew they pull the
+// letters apart and slant them, so Hebrew drops both.
+const makeStyles = (C: AppColors, isHebrew: boolean) => StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
 
 
@@ -1051,7 +1055,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     justifyContent: 'space-between', marginBottom: 12,
   },
   sectionTitle: {
-    fontSize: 10, fontWeight: '900', color: C.textMuted, letterSpacing: 2.5,
+    fontSize: 10, fontWeight: '900', color: C.textMuted, letterSpacing: isHebrew ? 0 : 2.5,
   },
 
   badge: {
@@ -1089,7 +1093,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 6,
   },
   pillDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
-  pillText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  pillText: { fontSize: 10, fontWeight: '900', letterSpacing: isHebrew ? 0 : 1 },
 
   alarmGame: { fontSize: 14, fontWeight: '700', color: C.textPrimary },
   alarmSub:  { fontSize: 12, color: C.textMuted, marginTop: 2 },
@@ -1135,7 +1139,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
   catLabel: { fontSize: 13, color: C.textPrimary, fontWeight: '600' },
 
   emptyState: { alignItems: 'center', paddingVertical: 16, gap: 8 },
-  emptyHint:  { color: C.textMuted, fontSize: 13, fontStyle: 'italic', textAlign: 'center' },
+  emptyHint:  { color: C.textMuted, fontSize: 13, fontStyle: isHebrew ? 'normal' : 'italic', textAlign: 'center' },
 
   trophyItem: {
     flexDirection: 'row', alignItems: 'flex-start',
@@ -1157,5 +1161,5 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     backgroundColor: 'rgba(255,107,0,0.1)',
     borderWidth: 1, borderColor: 'rgba(255,107,0,0.3)',
   },
-  refreshBtnText: { color: C.orange, fontWeight: '800', fontSize: 14, letterSpacing: 1 },
+  refreshBtnText: { color: C.orange, fontWeight: '800', fontSize: 14, letterSpacing: isHebrew ? 0 : 1 },
 });
