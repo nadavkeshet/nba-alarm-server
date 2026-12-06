@@ -285,8 +285,10 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
 
   const league = LeagueCatalog.info(match.competition);
   // Day and month in the app's language; the clock as the phone shows it.
+  // The LRM keeps a 12-hour time in order ("4:30 PM", not "PM 4:30") after a
+  // Hebrew date.
   const kickoffStr = match.kickoff
-    ? `${new Date(match.kickoff).toLocaleDateString(t('ux.dateLocale'), { month: 'short', day: 'numeric' })}, ${new Date(match.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+    ? `${new Date(match.kickoff).toLocaleDateString(t('ux.dateLocale'), { month: 'short', day: 'numeric' })}, \u200E${new Date(match.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     : '';
 
   const band = thresholdBand(dramaThreshold);
