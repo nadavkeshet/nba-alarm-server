@@ -499,6 +499,35 @@ def _started_long_ago(event: dict) -> bool:
     return datetime.now(UTC) - start > _GAME_MAX_DURATION
 
 
+# A new alarm wakes the poller. With no alarm to watch, the poller sleeps until
+# shortly before the next scheduled game (up to an hour), so an alarm set during
+# a live game used to wait out that sleep and could miss the game entirely.
+# Both are set when the poller starts, on its own event loop.
+_poller_wake: asyncio.Event | None = None
+_poller_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _wake_alarm_poller() -> None:
+    """Run the alarm poller's next cycle now. Safe from any thread."""
+    loop, wake = _poller_loop, _poller_wake
+    if loop is None or wake is None or loop.is_closed():
+        return
+    loop.call_soon_threadsafe(wake.set)
+
+
+async def _poller_sleep(seconds: float) -> None:
+    """Sleep up to `seconds`, ending early when an alarm is created."""
+    wake = _poller_wake
+    if wake is None:
+        await asyncio.sleep(seconds)
+        return
+    try:
+        await asyncio.wait_for(wake.wait(), timeout=seconds)
+    except TimeoutError:
+        pass
+    wake.clear()
+
+
 async def _alarm_poller() -> None:
     """
     Per cycle:
@@ -513,8 +542,12 @@ async def _alarm_poller() -> None:
     different dates, and a late game crosses Eastern midnight while still live.
 
     Poll interval: 60 s while any alarm is being watched, otherwise until
-    shortly before the next scheduled game.
+    shortly before the next scheduled game. Creating an alarm cuts either
+    sleep short (_wake_alarm_poller).
     """
+    global _poller_loop, _poller_wake
+    _poller_loop = asyncio.get_running_loop()
+    _poller_wake = asyncio.Event()
     while True:
         if db.engine is None:
             await asyncio.sleep(60)
@@ -663,7 +696,7 @@ async def _alarm_poller() -> None:
         # Otherwise sleep until 2 min before the next scheduled game (across all
         # leagues the active alarms care about).
         if alarms_by_league:
-            await asyncio.sleep(60)
+            await _poller_sleep(60)
         else:
             alarm_leagues = list({alarm.league or "nba" for alarm in alarms}) if alarms else None
             nxt = await asyncio.to_thread(next_game_start, alarm_leagues)
@@ -671,9 +704,9 @@ async def _alarm_poller() -> None:
                 secs = (nxt - datetime.now(UTC)).total_seconds() - 120
                 secs = max(60.0, min(secs, 3600.0))  # clamp: 1 min – 1 hour
                 log.info("Poller: next game at %s — sleeping %.0f s", nxt.isoformat(), secs)
-                await asyncio.sleep(secs)
+                await _poller_sleep(secs)
             else:
-                await asyncio.sleep(6 * 3600)  # no upcoming games in feed → 6 h (off-season / schedule not yet published)
+                await _poller_sleep(6 * 3600)  # no upcoming games in feed → 6 h (off-season / schedule not yet published)
 
 
 # ── App Lifespan ───────────────────────────────────────────────────────────────
@@ -1023,6 +1056,7 @@ def set_alarm(req: SetAlarmRequest):
         session.commit()
         session.refresh(alarm)
         alarm_id = alarm.id
+    _wake_alarm_poller()
     return {
         "status":         "alarm_set",
         "alarm_id":       alarm_id,
@@ -1107,6 +1141,7 @@ async def start_alarm(req: AlarmRequest):
             log.error("start_alarm DB write failed: %s", exc)
     log.info("ALARM REGISTERED | game=%s | diff<=%d Q%d+ | monitor_id=%s | ...%s",
              req.game_name, req.max_diff, req.start_quarter, monitor_game_id, req.push_token[-8:])
+    _wake_alarm_poller()
     _ensure_radar_running()
     return {
         "status":        "monitoring_started",
@@ -1193,6 +1228,7 @@ async def start_player_alarm(req: PlayerAlarmRequest):
             log.error("start_player_alarm DB write failed: %s", exc)
     log.info("ALARM REGISTERED | player=%s | %s threshold=%d | ...%s",
              req.player_name, req.condition, req.pts_threshold, req.push_token[-8:])
+    _wake_alarm_poller()
     _ensure_radar_running()
     return {
         "status":    "player_monitoring_started",
