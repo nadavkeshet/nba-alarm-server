@@ -83,12 +83,17 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
             { color: isLive ? colors.liveGreen : colors.textMuted },
           ]}
           numberOfLines={1}
+          // The column has a fixed width: at a large system font the time
+          // shrinks to fit instead of ending in "4:3…".
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}
+          maxFontSizeMultiplier={1.6}
         >
           {statusLabel}
         </Text>
         {isFinished && watchScore != null && (
           <View style={[styles.wsBadge, { backgroundColor: `${wsColor}22`, borderColor: `${wsColor}99` }]}>
-            <Text style={[styles.wsText, { color: wsColor }]}>{watchScore.toFixed(1)}</Text>
+            <Text style={[styles.wsText, { color: wsColor }]} maxFontSizeMultiplier={1.6}>{watchScore.toFixed(1)}</Text>
           </View>
         )}
       </View>
