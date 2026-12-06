@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dimensions, Easing as RNEasing, StyleSheet, TouchableOpacity, View } from 'react-native';
 import Animated, {
   interpolateColor,
@@ -74,13 +74,40 @@ function TabIcon({ focused, children }: { focused: boolean; children: React.Reac
 
 const HIDDEN_ON_ROUTES = new Set(['favorites', 'settings']);
 
-// Hide the tab bar entirely on Alert Settings and Settings screens. The bar
-// lives in its own component so its hooks always run in the same order; it
-// unmounts while hidden, so its indicator state starts fresh when it returns.
+// Hide the tab bar on Alert Settings and Settings. It fades and slides down
+// together with the screen's cross-fade (it used to vanish in one frame), and
+// unmounts once out of sight, so its indicator state starts fresh when it
+// returns. The bar lives in its own component so its hooks always run in the
+// same order.
 function CustomTabBar(props: BottomTabBarProps) {
   const currentRouteName = props.state.routes[props.state.index]?.name ?? '';
-  if (HIDDEN_ON_ROUTES.has(currentRouteName)) return null;
-  return <VisibleTabBar {...props} />;
+  const hidden = HIDDEN_ON_ROUTES.has(currentRouteName);
+  const reduceMotion = useReduceMotion();
+  const [mounted, setMounted] = useState(!hidden);
+  if (!hidden && !mounted) setMounted(true);
+  const shown = useSharedValue(hidden ? 0 : 1);
+
+  useEffect(() => {
+    const target = hidden ? 0 : 1;
+    shown.value = reduceMotion
+      ? target
+      : withTiming(target, { duration: TAB_SWITCH_MS, easing: Easing.out(Easing.cubic) });
+    if (!hidden) return;
+    const id = setTimeout(() => setMounted(false), reduceMotion ? 0 : TAB_SWITCH_MS);
+    return () => clearTimeout(id);
+  }, [hidden, reduceMotion, shown]);
+
+  const barStyle = useAnimatedStyle(() => ({
+    opacity: shown.value,
+    transform: [{ translateY: (1 - shown.value) * 24 }],
+  }));
+
+  if (!mounted) return null;
+  return (
+    <Animated.View style={barStyle} pointerEvents={hidden ? 'none' : 'auto'}>
+      <VisibleTabBar {...props} />
+    </Animated.View>
+  );
 }
 
 // One tab. Its outline and filled icons, and its label colour, cross-fade with
