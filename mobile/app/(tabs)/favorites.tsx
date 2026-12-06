@@ -1385,7 +1385,7 @@ export default function FavoritesScreen() {
 
           {/* ── Basketball Radar ──────────────────────────────────────── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>🏀 BASKETBALL</Text>
+            <Text style={styles.sectionTitle}>{t('ux.radar.bbTitle')}</Text>
             <Text style={styles.sectionDesc}>{t('settings.radarSub')}</Text>
 
             <View style={styles.switchRow}>
@@ -1534,7 +1534,7 @@ export default function FavoritesScreen() {
 
           {/* ── Basketball Historical ─────────────────────────────────── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>🏀 BASKETBALL</Text>
+            <Text style={styles.sectionTitle}>{t('ux.hist.bbTitle')}</Text>
             <Text style={styles.sectionDesc}>{t('settings.historicalSub')}</Text>
 
             <View style={styles.switchRow}>
@@ -2264,7 +2264,7 @@ export default function FavoritesScreen() {
                     }}
                     ItemSeparatorComponent={ListSeparator}
                     contentContainerStyle={{ paddingBottom: 24 }}
-                    ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>No teams found — try searching by name.</Text>}
+                    ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>{t('ux.noTeamsHint')}</Text>}
                   />
                 )}
               </>

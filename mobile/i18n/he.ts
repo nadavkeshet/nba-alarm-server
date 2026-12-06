@@ -589,4 +589,9 @@ export const he = {
   'ux.offline.strip': 'אי אפשר לרענן כרגע. מוצגים המשחקים שנשמרו קודם.',
   'ux.q.last5Short':        '5 אחרונות',
   'ux.lastMin':             '{0} דק׳ אחרונות',
+  'ux.radar.bbTitle':     '🏀 רדאר כדורסל',
+  'ux.hist.bbTitle':      '🏀 כדורסל',
+  'ux.noTeamsHint':       'לא נמצאו קבוצות. נסה לחפש לפי שם.',
+  'ux.sport.football':    '⚽ כדורגל',
+  'ux.sport.basketball':  '🏀 כדורסל',
 };

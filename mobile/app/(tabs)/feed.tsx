@@ -1245,7 +1245,7 @@ function SearchFollowsModal({
                           <LeagueLogo leagueId={league.id} size={28} />
                           <View style={{ flex: 1 }}>
                             <Text style={[searchStyles.rowName, { color: colors.textPrimary }]}>{league.name}</Text>
-                            <Text style={[searchStyles.rowSub, { color: colors.textMuted }]}>{league.sport === 'football' ? '⚽ Football' : '🏀 Basketball'}</Text>
+                            <Text style={[searchStyles.rowSub, { color: colors.textMuted }]}>{t(league.sport === 'football' ? 'ux.sport.football' : 'ux.sport.basketball')}</Text>
                           </View>
                           <Ionicons name={followed ? 'star' : 'star-outline'} size={22} color={followed ? '#F59E0B' : colors.textMuted} />
                         </TouchableOpacity>
@@ -1268,7 +1268,7 @@ function SearchFollowsModal({
                           <View style={{ flex: 1 }}>
                             <Text style={[searchStyles.rowName, { color: colors.textPrimary }]}>{team.name}</Text>
                             <Text style={[searchStyles.rowSub, { color: colors.textMuted }]}>
-                              {team.sport === 'football' ? '⚽ Football' : '🏀 Basketball'}
+                              {t(team.sport === 'football' ? 'ux.sport.football' : 'ux.sport.basketball')}
                               {team.league ? ` · ${leagueDisplayName(team.league)}` : ''}
                             </Text>
                           </View>

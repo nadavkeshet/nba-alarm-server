@@ -589,4 +589,9 @@ export const en = {
   'ux.offline.strip': "Can't refresh right now. Showing the games saved earlier.",
   'ux.q.last5Short':        "Last 5'",
   'ux.lastMin':             "Last {0}'",
+  'ux.radar.bbTitle':     '🏀 BASKETBALL RADAR',
+  'ux.hist.bbTitle':      '🏀 BASKETBALL',
+  'ux.noTeamsHint':       'No teams found — try searching by name.',
+  'ux.sport.football':    '⚽ Football',
+  'ux.sport.basketball':  '🏀 Basketball',
 };
