@@ -49,7 +49,8 @@ import { MatchSummaryView } from '../../views/match-summary-view';
 import { BasketballSummaryView } from '../../views/basketball-summary-view';
 import { BasketballAlarmSheet } from '../../views/basketball-alarm-sheet';
 import { SoccerAlarmSheet } from '../../views/soccer-alarm-sheet';
-import { dateLabel, dateRange, localDateStr } from '../../utils/dates';
+import { dateLabel, dateRange, localDateStr, todayStr } from '../../utils/dates';
+import { useScrollToToday } from '../../hooks/use-scroll-to-today';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
@@ -354,6 +355,11 @@ export default function SportsScreen() {
     const updated = await getFollowStore();
     setFollowStore(updated);
   }, [followStore]);
+  // Open on today, not on the past days above it.
+  const { scrollRef, onScrollBeginDrag, onAnchorLayout } = useScrollToToday();
+  const today = todayStr();
+  const anchorDay = visibleGroups.find(g => g.yyyymmdd >= today)?.yyyymmdd;
+
   const onSelectMatch = useCallback((m: SoccerMatch) => {
     if (soccerMatchRoute(m) === 'alarm') setSelectedSoccerAlarm(m);
     else setSelectedMatch(m);
@@ -382,6 +388,8 @@ export default function SportsScreen() {
         </View>
       ) : (
         <ScrollView
+          ref={scrollRef}
+          onScrollBeginDrag={onScrollBeginDrag}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -412,17 +420,18 @@ export default function SportsScreen() {
           ) : null}
 
           {visibleGroups.map(dayGroup => (
-            <DateSection
-              key={dayGroup.yyyymmdd}
-              group={dayGroup}
-              sportFilter={sportFilter}
-              starredLeagues={followStore}
-              onToggleStar={toggleLeagueStar}
-              onSelectMatch={onSelectMatch}
-              onSelectBasketball={onSelectBasketball}
-              colors={colors}
-              t={t}
-            />
+            <View key={dayGroup.yyyymmdd} onLayout={dayGroup.yyyymmdd === anchorDay ? onAnchorLayout : undefined}>
+              <DateSection
+                group={dayGroup}
+                sportFilter={sportFilter}
+                starredLeagues={followStore}
+                onToggleStar={toggleLeagueStar}
+                onSelectMatch={onSelectMatch}
+                onSelectBasketball={onSelectBasketball}
+                colors={colors}
+                t={t}
+              />
+            </View>
           ))}
           <View style={{ height: 32 }} />
         </ScrollView>

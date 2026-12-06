@@ -27,6 +27,7 @@ import { SportFilterPills, SportFilter } from '../../components/sport-filter-pil
 import { RefreshBar } from '../../components/refresh-bar';
 import { CompactMatchRow } from '../../components/compact-match-row';
 import { SkeletonMatchList } from '../../components/skeleton-card';
+import { useScrollToToday } from '../../hooks/use-scroll-to-today';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
 import { WC2026_SEARCH_TEAMS, WC2026_TEAMS } from '../../data/wc2026-teams';
@@ -524,6 +525,11 @@ export default function FeedScreen() {
     else setSelectedBball({ game, leagueId, yyyymmdd });
   }, []);
 
+  // Open on today, not on the past days above it.
+  const { scrollRef, onScrollBeginDrag, onAnchorLayout } = useScrollToToday();
+  const today = todayStr();
+  const anchorDay = dateGroups.find(g => g.yyyymmdd >= today)?.yyyymmdd;
+
   const handleFollowStoreChanged = useCallback(() => {
     getFollowStore().then(store => {
       setFollowStore(store);
@@ -564,6 +570,8 @@ export default function FeedScreen() {
         </View>
       ) : (
         <ScrollView
+          ref={scrollRef}
+          onScrollBeginDrag={onScrollBeginDrag}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -575,15 +583,16 @@ export default function FeedScreen() {
           showsVerticalScrollIndicator={false}
         >
           {dateGroups.map(dayGroup => (
-            <DateSection
-              key={dayGroup.yyyymmdd}
-              group={dayGroup}
-              sportFilter={sportFilter}
-              colors={colors}
-              t={t}
-              onSelectSoccer={onSelectSoccer}
-              onSelectBball={onSelectBball}
-            />
+            <View key={dayGroup.yyyymmdd} onLayout={dayGroup.yyyymmdd === anchorDay ? onAnchorLayout : undefined}>
+              <DateSection
+                group={dayGroup}
+                sportFilter={sportFilter}
+                colors={colors}
+                t={t}
+                onSelectSoccer={onSelectSoccer}
+                onSelectBball={onSelectBball}
+              />
+            </View>
           ))}
           <View style={{ height: 32 }} />
         </ScrollView>
