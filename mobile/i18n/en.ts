@@ -537,4 +537,20 @@ export const en = {
   'ux.game.predicted':     'Predicted',
   'ux.game.subs':          'SUBSTITUTES',
   'ux.game.dramaTimeline': 'DRAMA TIMELINE',
+
+  // Permissions screen
+  'ux.onb.title':         'One-Time Setup',
+  'ux.onb.subtitle':      'Grant these permissions so alarms work reliably — even when your phone is locked or in Do Not Disturb mode.',
+  'ux.onb.allow':         'Allow',
+  'ux.onb.openSettings':  'Open Settings',
+  'ux.onb.notif.title':   'Notifications',
+  'ux.onb.notif.desc':    'Required to receive game and player alerts.',
+  'ux.onb.battery.title': 'Unrestricted Battery',
+  'ux.onb.battery.desc':  'Prevents Android from killing the app in the background. Go to Battery → set to Unrestricted.',
+  'ux.onb.fsi.title':     'Full Screen Alarms',
+  'ux.onb.fsi.desc':      'Allows alarm notifications to appear on your lock screen even when the phone is locked.',
+  'ux.onb.dnd.title':     'Do Not Disturb Access',
+  'ux.onb.dnd.desc':      'Allows alarm-type notifications to break through Do Not Disturb mode.',
+  'ux.onb.samsung':       'On Samsung devices, also go to Settings → Apps → Clutch Alarm → Battery → Unrestricted, and make sure the app is not listed under Sleeping Apps.',
+  'ux.onb.done':          "I'm All Set — Get Started",
 };

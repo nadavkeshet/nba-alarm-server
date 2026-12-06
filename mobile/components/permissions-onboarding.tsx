@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { signal } from '../utils/telemetry';
 import { useTheme, type AppColors } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
 
@@ -55,6 +56,7 @@ interface Props {
 
 export function PermissionsOnboarding({ visible, onDone }: Props) {
   const { colors } = useTheme();
+  const { t } = useLanguage();
   const C      = useMemo(() => makePalette(colors), [colors]);
   const styles = useMemo(() => makeStyles(C), [C]);
   const [done, setDone] = useState<Record<string, boolean>>({});
@@ -76,9 +78,9 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
     {
       id:       'notifications',
       icon:     'notifications',
-      title:    'Notifications',
-      desc:     'Required to receive game and player alerts.',
-      btnLabel: 'Allow',
+      title:    t('ux.onb.notif.title'),
+      desc:     t('ux.onb.notif.desc'),
+      btnLabel: t('ux.onb.allow'),
       onPress:  async () => {
         const settings = await notifee.requestPermission();
         if (settings.authorizationStatus >= AuthorizationStatus.AUTHORIZED) {
@@ -89,9 +91,9 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
     {
       id:       'battery',
       icon:     'battery-charging',
-      title:    'Unrestricted Battery',
-      desc:     'Prevents Android from killing the app in the background. Go to Battery → set to Unrestricted.',
-      btnLabel: 'Open Settings',
+      title:    t('ux.onb.battery.title'),
+      desc:     t('ux.onb.battery.desc'),
+      btnLabel: t('ux.onb.openSettings'),
       onPress:  async () => {
         await IntentLauncher.startActivityAsync(
           'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
@@ -103,9 +105,9 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
     {
       id:         'fsi',
       icon:       'phone-portrait',
-      title:      'Full Screen Alarms',
-      desc:       'Allows alarm notifications to appear on your lock screen even when the phone is locked.',
-      btnLabel:   'Open Settings',
+      title:      t('ux.onb.fsi.title'),
+      desc:       t('ux.onb.fsi.desc'),
+      btnLabel:   t('ux.onb.openSettings'),
       androidMin: 34, // Android 14+
       onPress:    async () => {
         await IntentLauncher.startActivityAsync(
@@ -118,9 +120,9 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
     {
       id:       'dnd',
       icon:     'moon',
-      title:    'Do Not Disturb Access',
-      desc:     'Allows alarm-type notifications to break through Do Not Disturb mode.',
-      btnLabel: 'Open Settings',
+      title:    t('ux.onb.dnd.title'),
+      desc:     t('ux.onb.dnd.desc'),
+      btnLabel: t('ux.onb.openSettings'),
       onPress:  async () => {
         await IntentLauncher.startActivityAsync(
           'android.settings.NOTIFICATION_POLICY_ACCESS_SETTINGS',
@@ -152,10 +154,8 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
           <View style={styles.iconCircle}>
             <Ionicons name="shield-checkmark" size={40} color={C.orange} />
           </View>
-          <Text style={styles.title}>One-Time Setup</Text>
-          <Text style={styles.subtitle}>
-            Grant these permissions so alarms work reliably — even when your phone is locked or in Do Not Disturb mode.
-          </Text>
+          <Text style={styles.title}>{t('ux.onb.title')}</Text>
+          <Text style={styles.subtitle}>{t('ux.onb.subtitle')}</Text>
         </View>
 
         {/* Steps */}
@@ -191,15 +191,13 @@ export function PermissionsOnboarding({ visible, onDone }: Props) {
           {/* Samsung note */}
           <View style={styles.noteCard}>
             <Ionicons name="information-circle-outline" size={15} color={C.muted} style={{ marginTop: 1 }} />
-            <Text style={styles.noteText}>
-              On Samsung devices, also go to Settings → Apps → Clutch Alarm → Battery → Unrestricted, and make sure the app is not listed under Sleeping Apps.
-            </Text>
+            <Text style={styles.noteText}>{t('ux.onb.samsung')}</Text>
           </View>
         </ScrollView>
 
         {/* Done button */}
         <TouchableOpacity style={styles.doneBtn} onPress={onDone}>
-          <Text style={styles.doneBtnText}>I&apos;m All Set — Get Started</Text>
+          <Text style={styles.doneBtnText}>{t('ux.onb.done')}</Text>
           <Ionicons name="arrow-forward-circle" size={20} color="#fff" />
         </TouchableOpacity>
 
