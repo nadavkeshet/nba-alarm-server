@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -333,6 +334,8 @@ export default function SportsScreen() {
   // Stable callbacks, so the memoised day, league and row components below
   // skip redrawing when something unrelated changes (opening a sheet, say).
   const toggleLeagueStar = useCallback(async (leagueId: string) => {
+    // A light tick on every select / follow toggle, as elsewhere in the app.
+    Haptics.selectionAsync().catch(() => {});
     const isStarred = isLeagueFollowed(followStore, leagueId);
     if (isStarred) {
       await unfollowLeague(leagueId);

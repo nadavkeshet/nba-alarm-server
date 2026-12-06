@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -836,6 +837,7 @@ function SearchFollowsModal({
   };
 
   const toggleLeague = async (league: SearchLeague) => {
+    Haptics.selectionAsync().catch(() => {});
     const already = isLeagueFollowed(localStore, league.id);
     if (already) {
       const { [league.id]: _r, ...rest } = localStore.leagues;
@@ -860,6 +862,7 @@ function SearchFollowsModal({
 
   const handleAddRemove = async () => {
     if (!previewTeam) return;
+    Haptics.selectionAsync().catch(() => {});
     const already = isTeamFollowed(localStore, previewTeam.id);
     await doToggleTeam(previewTeam);
     if (!already) {
