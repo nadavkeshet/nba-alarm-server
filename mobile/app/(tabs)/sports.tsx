@@ -330,7 +330,9 @@ export default function SportsScreen() {
     };
   }, [loadAllGames]));
 
-  const toggleLeagueStar = async (leagueId: string) => {
+  // Stable callbacks, so the memoised day, league and row components below
+  // skip redrawing when something unrelated changes (opening a sheet, say).
+  const toggleLeagueStar = useCallback(async (leagueId: string) => {
     const isStarred = isLeagueFollowed(followStore, leagueId);
     if (isStarred) {
       await unfollowLeague(leagueId);
@@ -340,7 +342,15 @@ export default function SportsScreen() {
     }
     const updated = await getFollowStore();
     setFollowStore(updated);
-  };
+  }, [followStore]);
+  const onSelectMatch = useCallback((m: SoccerMatch) => {
+    if (soccerMatchRoute(m) === 'alarm') setSelectedSoccerAlarm(m);
+    else setSelectedMatch(m);
+  }, []);
+  const onSelectBasketball = useCallback((game: BasketballGame, leagueId: string, yyyymmdd: string) => {
+    if (game.status === 'pre') setSelectedBballAlarm({ game, leagueId, yyyymmdd });
+    else setSelectedBball({ game, leagueId, yyyymmdd });
+  }, []);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
@@ -397,20 +407,8 @@ export default function SportsScreen() {
               sportFilter={sportFilter}
               starredLeagues={followStore}
               onToggleStar={toggleLeagueStar}
-              onSelectMatch={(m: SoccerMatch) => {
-                if (soccerMatchRoute(m) === 'alarm') {
-                  setSelectedSoccerAlarm(m);
-                } else {
-                  setSelectedMatch(m);
-                }
-              }}
-              onSelectBasketball={(game, leagueId) => {
-                if (game.status === 'pre') {
-                  setSelectedBballAlarm({ game, leagueId, yyyymmdd: dayGroup.yyyymmdd });
-                } else {
-                  setSelectedBball({ game, leagueId, yyyymmdd: dayGroup.yyyymmdd });
-                }
-              }}
+              onSelectMatch={onSelectMatch}
+              onSelectBasketball={onSelectBasketball}
               colors={colors}
               t={t}
             />
@@ -464,7 +462,9 @@ export default function SportsScreen() {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function DateSection({
+const NOOP = () => {};
+
+const DateSection = React.memo(function DateSection({
   group,
   sportFilter,
   starredLeagues: followStoreParam,
@@ -479,7 +479,7 @@ function DateSection({
   starredLeagues: FollowStore;
   onToggleStar: (id: string) => void;
   onSelectMatch: (m: SoccerMatch) => void;
-  onSelectBasketball: (game: BasketballGame, leagueId: string) => void;
+  onSelectBasketball: (game: BasketballGame, leagueId: string, yyyymmdd: string) => void;
   colors: ReturnType<typeof useTheme>['colors'];
   t: (k: string) => string;
 }) {
@@ -500,8 +500,9 @@ function DateSection({
         <LeagueSection
           key={lg.leagueId}
           group={lg}
+          yyyymmdd={group.yyyymmdd}
           isStarred={isLeagueFollowed(followStoreParam, lg.leagueId)}
-          onToggleStar={lg.sport === 'football' ? () => onToggleStar(lg.leagueId) : undefined}
+          onToggleStar={lg.sport === 'football' ? onToggleStar : undefined}
           onSelectMatch={onSelectMatch}
           onSelectBasketball={onSelectBasketball}
           colors={colors}
@@ -509,10 +510,11 @@ function DateSection({
       ))}
     </View>
   );
-}
+});
 
-function LeagueSection({
+const LeagueSection = React.memo(function LeagueSection({
   group,
+  yyyymmdd,
   isStarred,
   onToggleStar,
   onSelectMatch,
@@ -520,10 +522,11 @@ function LeagueSection({
   colors,
 }: {
   group: LeagueGroup;
+  yyyymmdd: string;
   isStarred: boolean;
-  onToggleStar?: () => void;
+  onToggleStar?: (leagueId: string) => void;
   onSelectMatch: (m: SoccerMatch) => void;
-  onSelectBasketball: (game: BasketballGame, leagueId: string) => void;
+  onSelectBasketball: (game: BasketballGame, leagueId: string, yyyymmdd: string) => void;
   colors: ReturnType<typeof useTheme>['colors'];
 }) {
   return (
@@ -534,7 +537,7 @@ function LeagueSection({
           {group.sport === 'football' ? '⚽ ' : '🏀 '}{group.leagueLabel}
         </Text>
         {onToggleStar && (
-          <TouchableOpacity onPress={onToggleStar} hitSlop={8}>
+          <TouchableOpacity onPress={() => onToggleStar(group.leagueId)} hitSlop={8}>
             <Ionicons
               name={isStarred ? 'star' : 'star-outline'}
               size={16}
@@ -546,7 +549,7 @@ function LeagueSection({
 
       {/* Soccer rows */}
       {group.soccer.map(match => (
-        <SoccerRow key={match.id} match={match} colors={colors} onTap={() => onSelectMatch(match)} />
+        <SoccerRow key={match.id} match={match} colors={colors} onSelect={onSelectMatch} />
       ))}
 
       {/* Basketball rows */}
@@ -554,22 +557,25 @@ function LeagueSection({
         <BasketballRow
           key={game.id}
           game={game}
-          onTap={() => onSelectBasketball(game, group.leagueId)}
+          leagueId={group.leagueId}
+          yyyymmdd={yyyymmdd}
+          onSelect={onSelectBasketball}
         />
       ))}
     </View>
   );
-}
+});
 
-function SoccerRow({
+const SoccerRow = React.memo(function SoccerRow({
   match,
   colors,
-  onTap,
+  onSelect,
 }: {
   match: SoccerMatch;
   colors: ReturnType<typeof useTheme>['colors'];
-  onTap: () => void;
+  onSelect: (m: SoccerMatch) => void;
 }) {
+  const onTap = useCallback(() => onSelect(match), [onSelect, match]);
   const live = isLiveLike(match.status);
   const finished = match.status === 'ft' || match.status === 'et' || match.status === 'pens';
   const statusLabel = displayMinute(match) || (match.kickoff
@@ -592,19 +598,24 @@ function SoccerRow({
       awayPensScore={match.away.score_pens}
       hideBell
       hasAlarm={false}
-      onBellTap={() => {}}
+      onBellTap={NOOP}
       onRowTap={onTap}
     />
   );
-}
+});
 
-function BasketballRow({
+const BasketballRow = React.memo(function BasketballRow({
   game,
-  onTap,
+  leagueId,
+  yyyymmdd,
+  onSelect,
 }: {
   game: BasketballGame;
-  onTap?: () => void;
+  leagueId: string;
+  yyyymmdd: string;
+  onSelect: (game: BasketballGame, leagueId: string, yyyymmdd: string) => void;
 }) {
+  const onTap = useCallback(() => onSelect(game, leagueId, yyyymmdd), [onSelect, game, leagueId, yyyymmdd]);
   const isLive = game.status === 'in';
   const isPost = game.status === 'post';
   let statusLabel = '';
@@ -632,11 +643,11 @@ function BasketballRow({
       awayScore={game.status !== 'pre' ? game.awayScore : null}
       hideBell
       hasAlarm={false}
-      onBellTap={() => {}}
-      onRowTap={onTap ?? (() => {})}
+      onBellTap={NOOP}
+      onRowTap={onTap}
     />
   );
-}
+});
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 

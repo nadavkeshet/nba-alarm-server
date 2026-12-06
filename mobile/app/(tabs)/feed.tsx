@@ -505,6 +505,17 @@ export default function FeedScreen() {
     setRefreshing(false);
   };
 
+  // Stable callbacks, so the memoised day, league and row components below
+  // skip redrawing when something unrelated changes (opening a sheet, say).
+  const onSelectSoccer = useCallback((m: SoccerMatch) => {
+    if (soccerMatchRoute(m) === 'alarm') setSelectedSoccer(m);
+    else setSelectedMatchSummary(m);
+  }, []);
+  const onSelectBball = useCallback((game: FeedBballGame, leagueId: string, yyyymmdd: string) => {
+    if (game.status === 'pre') setSelectedBballAlarm({ game, leagueId, yyyymmdd });
+    else setSelectedBball({ game, leagueId, yyyymmdd });
+  }, []);
+
   const handleFollowStoreChanged = useCallback(() => {
     getFollowStore().then(store => {
       setFollowStore(store);
@@ -554,20 +565,8 @@ export default function FeedScreen() {
               sportFilter={sportFilter}
               colors={colors}
               t={t}
-              onSelectSoccer={(m) => {
-                if (soccerMatchRoute(m) === 'alarm') {
-                  setSelectedSoccer(m);
-                } else {
-                  setSelectedMatchSummary(m);
-                }
-              }}
-              onSelectBball={(game, leagueId, yyyymmdd) => {
-                if (game.status === 'pre') {
-                  setSelectedBballAlarm({ game, leagueId, yyyymmdd });
-                } else {
-                  setSelectedBball({ game, leagueId, yyyymmdd });
-                }
-              }}
+              onSelectSoccer={onSelectSoccer}
+              onSelectBball={onSelectBball}
             />
           ))}
           <View style={{ height: 32 }} />
@@ -1268,7 +1267,9 @@ function EmptyFavoritesState({ colors, t, onSearch }: { colors: ReturnType<typeo
   );
 }
 
-function DateSection({
+const NOOP = () => {};
+
+const DateSection = React.memo(function DateSection({
   group, sportFilter, colors, t, onSelectSoccer, onSelectBball,
 }: {
   group: DateGroup;
@@ -1302,9 +1303,9 @@ function DateSection({
       ))}
     </View>
   );
-}
+});
 
-function LeagueSection({
+const LeagueSection = React.memo(function LeagueSection({
   group, yyyymmdd, colors, onSelectSoccer, onSelectBball,
 }: {
   group: LeagueGroup;
@@ -1321,16 +1322,21 @@ function LeagueSection({
         </Text>
       </View>
       {group.soccer.map(match => (
-        <SoccerRow key={match.id} match={match} colors={colors} onTap={() => onSelectSoccer(match)} />
+        <SoccerRow key={match.id} match={match} colors={colors} onSelect={onSelectSoccer} />
       ))}
       {group.basketball.map(game => (
-        <BballRow key={game.id} game={game} onTap={() => onSelectBball(game, group.leagueId, yyyymmdd)} />
+        <BballRow key={game.id} game={game} leagueId={group.leagueId} yyyymmdd={yyyymmdd} onSelect={onSelectBball} />
       ))}
     </View>
   );
-}
+});
 
-function SoccerRow({ match, colors, onTap }: { match: SoccerMatch; colors: ReturnType<typeof useTheme>['colors']; onTap: () => void }) {
+const SoccerRow = React.memo(function SoccerRow({ match, colors, onSelect }: {
+  match: SoccerMatch;
+  colors: ReturnType<typeof useTheme>['colors'];
+  onSelect: (m: SoccerMatch) => void;
+}) {
+  const onTap = useCallback(() => onSelect(match), [onSelect, match]);
   const live = isLiveLike(match.status);
   const finished = match.status === 'ft' || match.status === 'et' || match.status === 'pens';
   const statusLabel = displayMinute(match) || (match.kickoff
@@ -1342,12 +1348,18 @@ function SoccerRow({ match, colors, onTap }: { match: SoccerMatch; colors: Retur
       watchScore={finished && match.watch_score != null ? match.watch_score : null}
       homeName={match.home.name} homeCrest={match.home.crest} homeScore={match.home.score} homePensScore={match.home.score_pens}
       awayName={match.away.name} awayCrest={match.away.crest} awayScore={match.away.score} awayPensScore={match.away.score_pens}
-      hasAlarm={false} onBellTap={() => {}} onRowTap={onTap} hideBell
+      hasAlarm={false} onBellTap={NOOP} onRowTap={onTap} hideBell
     />
   );
-}
+});
 
-function BballRow({ game, onTap }: { game: FeedBballGame; onTap: () => void }) {
+const BballRow = React.memo(function BballRow({ game, leagueId, yyyymmdd, onSelect }: {
+  game: FeedBballGame;
+  leagueId: string;
+  yyyymmdd: string;
+  onSelect: (game: FeedBballGame, leagueId: string, yyyymmdd: string) => void;
+}) {
+  const onTap = useCallback(() => onSelect(game, leagueId, yyyymmdd), [onSelect, game, leagueId, yyyymmdd]);
   const isLive = game.status === 'in';
   const isPost = game.status === 'post';
   let statusLabel = '';
@@ -1362,10 +1374,10 @@ function BballRow({ game, onTap }: { game: FeedBballGame; onTap: () => void }) {
       watchScore={isPost ? (game.watchScore ?? null) : null}
       homeName={game.homeTeam} homeCrest={game.homeLogo} homeScore={game.status !== 'pre' ? game.homeScore : null}
       awayName={game.awayTeam} awayCrest={game.awayLogo} awayScore={game.status !== 'pre' ? game.awayScore : null}
-      hasAlarm={false} onBellTap={() => {}} onRowTap={onTap} hideBell
+      hasAlarm={false} onBellTap={NOOP} onRowTap={onTap} hideBell
     />
   );
-}
+});
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
