@@ -588,7 +588,7 @@ export const he = {
   // Schedule could not be refreshed
   'ux.offline.strip': 'אי אפשר לרענן כרגע. מוצגים המשחקים שנשמרו קודם.',
   'ux.q.last5Short':        '5 אחרונות',
-  'ux.lastMin':             '{0} דק׳ אחרונות',
+  'ux.lastMin':             '{0} דק׳',
   'ux.radar.bbTitle':     '🏀 רדאר כדורסל',
   'ux.hist.bbTitle':      '🏀 כדורסל',
   'ux.noTeamsHint':       'לא נמצאו קבוצות. נסה לחפש לפי שם.',
