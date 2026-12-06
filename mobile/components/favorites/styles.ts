@@ -59,6 +59,9 @@ export const makeStyles = (C: AppColors, isHebrew = false) => StyleSheet.create(
     borderWidth: 1, borderColor: C.blue,
   },
   updateBtnText: { color: C.accentBlue, fontWeight: '800', fontSize: 13 },
+  // Unsaved changes on the card.
+  updateBtnDirty:     { backgroundColor: 'rgba(255,107,0,0.15)', borderColor: C.orange },
+  updateBtnTextDirty: { color: C.orange },
   savedBtnText:  { color: C.liveGreen },
   removeBtn:     { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(201,8,42,0.15)', borderRadius: 8 },
   removeBtnText: { color: C.red, fontSize: 12, fontWeight: '700' },

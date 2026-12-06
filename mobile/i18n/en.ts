@@ -570,4 +570,5 @@ export const en = {
   // Match rows
   'ux.row.live':  'LIVE',
   'ux.row.final': 'Final',
+  'ux.fav.saveChanges':     'Save changes',
 };

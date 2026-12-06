@@ -461,8 +461,9 @@ export default function FavoritesScreen() {
   };
 
   // ── Team CRUD ─────────────────────────────────────────────────────────
-  const saveTeam = async (payload: FavTeam) => {
-    if (!requireToken()) return;
+  /** Saves a favorite team; true when the server took it. */
+  const saveTeam = async (payload: FavTeam): Promise<boolean> => {
+    if (!requireToken()) return false;
     setSaving(true);
     try {
       const resp = await apiPostJson('/settings/teams', { ...payload, user_token: userToken });
@@ -470,7 +471,7 @@ export default function FavoritesScreen() {
         const msg = await resp.text().catch(() => '');
         showInfo(t('ux.err.title'), friendlyError(`HTTP ${resp.status} ${msg}`, t));
         setSaving(false);
-        return;
+        return false;
       }
       setSettings(s => s ? {
         ...s,
@@ -480,8 +481,10 @@ export default function FavoritesScreen() {
         ...prev,
         [payload.team_id]: { max_diff: payload.max_diff, start_quarter: String(payload.start_quarter), alert_type: payload.alert_type, broadcast_only: payload.broadcast_only ?? false, notify_at_start: payload.notify_at_start ?? false },
       }));
+      return true;
     } catch (e: unknown) {
       showInfo(t('ux.err.title'), friendlyError(e, t));
+      return false;
     } finally { setSaving(false); }
   };
 
@@ -577,9 +580,8 @@ export default function FavoritesScreen() {
   };
 
   const updateExistingTeam = async (team: FavTeam) => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const edit = teamEdits[team.team_id] ?? { max_diff: team.max_diff, start_quarter: String(team.start_quarter), alert_type: team.alert_type, broadcast_only: team.broadcast_only ?? false, notify_at_start: team.notify_at_start ?? false };
-    await saveTeam({
+    const ok = await saveTeam({
       ...team,
       max_diff:        edit.max_diff || 5,
       start_quarter:   parseInt(edit.start_quarter, 10) || 4,
@@ -587,6 +589,9 @@ export default function FavoritesScreen() {
       broadcast_only:  edit.broadcast_only,
       notify_at_start: edit.notify_at_start,
     });
+    if (!ok) return;
+    // The buzz and "Saved" only once the server took it (they came first).
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     flashSaved(team.team_id);
   };
 
@@ -667,7 +672,6 @@ export default function FavoritesScreen() {
 
   const savePlayerSettings = async (player_id: string, name: string, alert_type: string) => {
     if (!requireToken()) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const edit = playerEdits[player_id];
     if (!edit) return;
     const payload = {
@@ -684,7 +688,11 @@ export default function FavoritesScreen() {
     };
     setSaving(true);
     try {
-      await apiPostJson('/settings/players', payload);
+      const resp = await apiPostJson('/settings/players', payload);
+      if (!resp.ok) {
+        showInfo(t('ux.err.title'), friendlyError(`HTTP ${resp.status}`, t));
+        return;
+      }
       setSettings(s => s ? {
         ...s,
         FavoritePlayers: {
@@ -700,7 +708,12 @@ export default function FavoritesScreen() {
           },
         },
       } : s);
+      // Saved: the card now shows the server's values, with nothing pending.
+      setPlayerEdits(prev => { const n = { ...prev }; delete n[player_id]; return n; });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       flashSaved(player_id);
+    } catch (e: unknown) {
+      showInfo(t('ux.err.title'), friendlyError(e, t));
     } finally { setSaving(false); }
   };
 
@@ -1053,6 +1066,12 @@ export default function FavoritesScreen() {
             ) : (
               settings!.FavoriteTeams.map(team => {
                 const edit = teamEdits[team.team_id] ?? { max_diff: team.max_diff, start_quarter: String(team.start_quarter), alert_type: team.alert_type, broadcast_only: team.broadcast_only ?? false, notify_at_start: team.notify_at_start ?? false };
+                // Changed here but not saved yet: the Update button lights up.
+                const dirty = edit.max_diff !== team.max_diff
+                  || edit.start_quarter !== String(team.start_quarter)
+                  || edit.alert_type !== team.alert_type
+                  || edit.broadcast_only !== (team.broadcast_only ?? false)
+                  || edit.notify_at_start !== (team.notify_at_start ?? false);
                 return (
                   <View key={team.team_id} style={styles.favCard}>
                     <View style={styles.favCardHeader}>
@@ -1110,9 +1129,9 @@ export default function FavoritesScreen() {
                       </View>
                     </View>
 
-                    <TouchableOpacity style={styles.updateBtn} onPress={() => updateExistingTeam(team)} disabled={saving}>
-                      <Text style={[styles.updateBtnText, savedId === team.team_id && styles.savedBtnText]}>
-                        {savedId === team.team_id ? t('settings.saved') : t('settings.update')}
+                    <TouchableOpacity style={[styles.updateBtn, dirty && styles.updateBtnDirty]} onPress={() => updateExistingTeam(team)} disabled={saving}>
+                      <Text style={[styles.updateBtnText, dirty && styles.updateBtnTextDirty, savedId === team.team_id && styles.savedBtnText]}>
+                        {savedId === team.team_id ? t('settings.saved') : dirty ? t('ux.fav.saveChanges') : t('settings.update')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1139,7 +1158,7 @@ export default function FavoritesScreen() {
               <Text style={styles.emptyHint}>{t('settings.noFavPlayers')}</Text>
             ) : (
               Object.entries(settings!.FavoritePlayers).map(([pid, p]) => {
-                const edit = playerEdits[pid] ?? {
+                const saved = {
                   totalPtsEnabled: p.total_pts     != null,
                   total_pts:       p.total_pts     ?? 40,
                   hotStartEnabled: p.early_pts != null && p.early_pts_q != null,
@@ -1149,6 +1168,9 @@ export default function FavoritesScreen() {
                   alert_type:      p.alert_type ?? 'silent',
                   broadcast_only:  p.broadcast_only ?? false,
                 };
+                const edit = playerEdits[pid] ?? saved;
+                // Changed here but not saved yet: the Update button lights up.
+                const dirty = playerEdits[pid] != null && JSON.stringify(edit) !== JSON.stringify(saved);
                 const setEdit = (patch: Partial<typeof edit>) =>
                   setPlayerEdits(prev => ({ ...prev, [pid]: { ...edit, ...patch } }));
 
@@ -1216,9 +1238,9 @@ export default function FavoritesScreen() {
                       ))}
                     </View>
 
-                    <TouchableOpacity style={[styles.updateBtn, { marginTop: 4 }]} onPress={() => savePlayerSettings(pid, p.name, edit.alert_type ?? p.alert_type)} disabled={saving}>
-                      <Text style={[styles.updateBtnText, savedId === pid && styles.savedBtnText]}>
-                        {savedId === pid ? t('settings.saved') : t('settings.update')}
+                    <TouchableOpacity style={[styles.updateBtn, { marginTop: 4 }, dirty && styles.updateBtnDirty]} onPress={() => savePlayerSettings(pid, p.name, edit.alert_type ?? p.alert_type)} disabled={saving}>
+                      <Text style={[styles.updateBtnText, dirty && styles.updateBtnTextDirty, savedId === pid && styles.savedBtnText]}>
+                        {savedId === pid ? t('settings.saved') : dirty ? t('ux.fav.saveChanges') : t('settings.update')}
                       </Text>
                     </TouchableOpacity>
                   </View>

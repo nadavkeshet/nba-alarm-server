@@ -570,4 +570,5 @@ export const he = {
   // Match rows
   'ux.row.live':  'לייב',
   'ux.row.final': 'סיום',
+  'ux.fav.saveChanges':     'שמור שינויים',
 };
