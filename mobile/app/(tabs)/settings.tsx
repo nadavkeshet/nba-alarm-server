@@ -31,12 +31,12 @@ import { HamburgerButton } from '../../components/drawer-menu';
 // ─── Sound definitions ────────────────────────────────────────────────────────
 
 const ALARM_SOUNDS = [
-  { id: 'classic_alarm', label: 'Classic Alarm' },
-  { id: 'musical1',      label: 'Musical 1'     },
-  { id: 'musical2',      label: 'Musical 2'     },
-  { id: 'buzzer',        label: 'Buzzer'         },
-  { id: 'dreamscape',    label: 'Dreamscape'     },
-  { id: 'morningjoy',    label: 'Morning Joy'    },
+  { id: 'classic_alarm', labelKey: 'ux.sound.classic'    },
+  { id: 'musical1',      labelKey: 'ux.sound.musical1'   },
+  { id: 'musical2',      labelKey: 'ux.sound.musical2'   },
+  { id: 'buzzer',        labelKey: 'ux.sound.buzzer'     },
+  { id: 'dreamscape',    labelKey: 'ux.sound.dreamscape' },
+  { id: 'morningjoy',    labelKey: 'ux.sound.morningjoy' },
 ] as const;
 
 
@@ -235,7 +235,7 @@ export default function SettingsScreen() {
                 color={pendingSound === s.id ? C.orange : C.textMuted}
               />
               <Text style={[styles.soundLabel, pendingSound === s.id && styles.soundLabelSelected]}>
-                {s.label}
+                {t(s.labelKey)}
               </Text>
               {savedSound === s.id && (
                 <Ionicons name="checkmark-circle" size={20} color={C.liveGreen} />
@@ -275,10 +275,10 @@ export default function SettingsScreen() {
           style={styles.privacyBtn}
           onPress={() => Linking.openURL('https://clutchalarm.com/privacy')}
         >
-          <Text style={styles.privacyBtnText}>Privacy Policy</Text>
+          <Text style={styles.privacyBtnText}>{t('ux.settings.privacy')}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.contactTitle}>Contact Us</Text>
+        <Text style={styles.contactTitle}>{t('ux.settings.contact')}</Text>
         <View style={styles.contactRow}>
           <TouchableOpacity
             style={styles.contactIcon}
@@ -330,7 +330,7 @@ export default function SettingsScreen() {
             <Text style={styles.infoTitle}>{infoModal.title}</Text>
             <Text style={styles.infoMessage}>{infoModal.message}</Text>
             <TouchableOpacity style={styles.infoOkBtn} onPress={hideInfo}>
-              <Text style={styles.infoOkText}>OK</Text>
+              <Text style={styles.infoOkText}>{t('ux.ok')}</Text>
             </TouchableOpacity>
           </View>
         </View>

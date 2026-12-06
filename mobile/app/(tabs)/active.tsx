@@ -5,7 +5,7 @@ import messaging from '@react-native-firebase/messaging';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme, type AppColors } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
+import { useLanguage, type TFunc } from '../../context/LanguageContext';
 import { friendlyError } from '../../utils/errors';
 import {
   Animated,
@@ -30,7 +30,7 @@ import { translateGameName, teamFullToHe } from '../../utils/teamNames';
 import { listAlarms, deleteAlarm as deleteSoccerAlarm, getFavorites as getSoccerFavorites, deleteFavTeam as deleteSoccerFavTeam } from '../../services/soccer-service';
 import { unfollowTeam } from '../../services/follow-service';
 import type { SoccerAlarm, SoccerAlarmType, SoccerFavTeam, SoccerFavPlayer } from '../../types/soccer';
-import { qLabel } from '../../utils/quarters';
+import { gapLabel } from '../../utils/quarters';
 
 const TROPHY_KEY        = 'nba_alarm_recent_hits';
 const ACTIVE_CACHE_KEY  = 'active_v1';
@@ -156,23 +156,23 @@ function soccerAlarmLabel(type: SoccerAlarmType, t: (k: string) => string): stri
   return t(SOCCER_ALARM_TYPE_KEY[type] ?? 'soccer.alarm.title');
 }
 
-function soccerAlarmDetails(alarm: SoccerAlarm, t: (k: string) => string): string[] {
+function soccerAlarmDetails(alarm: SoccerAlarm, t: TFunc): string[] {
   const cfg = alarm.config ?? {};
   const details: string[] = [];
 
   switch (alarm.alarm_type) {
     case 'drama_radar':
-      if (alarm.threshold != null) details.push(`Drama ≥ ${alarm.threshold.toFixed(1)}`);
+      if (alarm.threshold != null) details.push(t('ux.active.dramaMin', alarm.threshold.toFixed(1)));
       break;
     case 'score_gap':
-      if (alarm.threshold != null) details.push(`≤ ${alarm.threshold} ${alarm.threshold === 1 ? 'goal' : 'goals'}`);
+      if (alarm.threshold != null) details.push(t(alarm.threshold === 1 ? 'ux.active.maxGoal' : 'ux.active.maxGoals', alarm.threshold));
       if (cfg.from_minute != null) details.push(`${t('soccer.alarm.gapFrom').toLowerCase()} ${cfg.from_minute}'`);
       break;
     case 'late_drama': {
       const diff = cfg.max_diff;
       const mins = cfg.last_minutes;
       if (diff === 0 || diff === '0') details.push(t('soccer.alarm.tiedOnly'));
-      else if (diff != null) details.push(`≤ ${diff} ${Number(diff) === 1 ? 'goal' : 'goals'}`);
+      else if (diff != null) details.push(t(Number(diff) === 1 ? 'ux.active.maxGoal' : 'ux.active.maxGoals', String(diff)));
       if (mins != null) details.push(`${t('soccer.alarm.ldLastMin').toLowerCase()} ${mins}'`);
       break;
     }
@@ -197,7 +197,7 @@ function soccerAlarmDetails(alarm: SoccerAlarm, t: (k: string) => string): strin
       break;
     }
     case 'big_chance':
-      if (cfg.sensitivity) details.push(`${String(cfg.sensitivity).charAt(0).toUpperCase() + String(cfg.sensitivity).slice(1)} sensitivity`);
+      if (cfg.sensitivity) details.push(t('ux.active.sensitivity', t(`soccer.alarm.sens.${String(cfg.sensitivity)}`)));
       break;
     default:
       break;
@@ -630,7 +630,7 @@ export default function ActiveScreen() {
                     />
                     <Text style={styles.alarmGame}>{isHebrew ? translateGameName(alarm.game_name ?? '') || t('active.unknownGame') : (alarm.game_name ?? t('active.unknownGame'))}</Text>
                     <Text style={styles.alarmSub}>
-                      {alarm.notify_at_start ? `Any score · From ${qLabel(alarm.start_quarter)}` : `≤ ${alarm.threshold ?? '?'} pts · From ${qLabel(alarm.start_quarter)}`}
+                      {gapLabel(alarm.notify_at_start, alarm.threshold, alarm.start_quarter, t)}
                     </Text>
                     <Text style={styles.alarmSub}>
                       {alarm.alert_type === 'alarm' ? t('active.fullAlarm') : t('active.silentMode')}
@@ -664,7 +664,7 @@ export default function ActiveScreen() {
                     </View>
                     <Text style={styles.alarmGame}>{isHebrew ? translateGameName(alarm.target_name || '') || alarm.target_id || t('active.unknownGame') : (alarm.target_name || alarm.target_id || t('active.unknownGame'))}</Text>
                     <Text style={styles.alarmSub}>
-                      {alarm.notify_at_start ? `Any score · From ${qLabel(alarm.start_quarter ?? 4)}` : `≤ ${alarm.threshold ?? '?'} pts · From ${qLabel(alarm.start_quarter ?? 4)}`}
+                      {gapLabel(alarm.notify_at_start, alarm.threshold, alarm.start_quarter ?? 4, t)}
                     </Text>
                   </View>
                   <TouchableOpacity style={styles.cancelBtn} onPress={() => cancelDbAlarm(alarm)}>
@@ -828,7 +828,7 @@ export default function ActiveScreen() {
               <Text style={styles.rowLabel}>{t('active.radarAlerts')}</Text>
               {radar?.enabled ? (
                 <>
-                  <Text style={styles.rowSub}>{`≤ ${radar.max_diff} pts · From ${qLabel(radar.start_quarter)}`}</Text>
+                  <Text style={styles.rowSub}>{gapLabel(false, radar.max_diff, radar.start_quarter, t)}</Text>
                   <Text style={styles.rowSub}>
                     {(radar.leagues && radar.leagues.length > 0 ? radar.leagues : ['nba'])
                       .map(l => ({ nba: 'NBA', euroleague: 'Euroleague', eurocup: 'EuroCup', bcl: 'BCL', winner_league: 'Winner' }[l] ?? l.toUpperCase()))
@@ -866,10 +866,10 @@ export default function ActiveScreen() {
                   <Text style={styles.favIcon}>🏀</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.favName, team.paused && { color: C.textMuted }]}>{isHebrew ? teamFullToHe(team.team_name) : team.team_name}</Text>
-                    <Text style={styles.rowSub}>{team.notify_at_start ? `Any score · From ${qLabel(team.start_quarter)}` : `≤ ${team.max_diff} pts · From ${qLabel(team.start_quarter)}`}</Text>
+                    <Text style={styles.rowSub}>{gapLabel(team.notify_at_start, team.max_diff, team.start_quarter, t)}</Text>
                   </View>
                   <TouchableOpacity onPress={() => togglePauseFav('teams', team.team_id, team.paused ?? false)} style={[styles.favPauseBtn, team.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}>
-                    <Text style={[styles.favPauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? 'OFF' : 'ON'}</Text>
+                    <Text style={[styles.favPauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? t('active.off') : t('active.on')}</Text>
                   </TouchableOpacity>
                 </View>
               ))}
@@ -880,14 +880,14 @@ export default function ActiveScreen() {
                     <Text style={[styles.favName, p.paused && { color: C.textMuted }]}>{p.name}</Text>
                     <Text style={styles.rowSub}>
                       {[
-                        p.total_pts != null && `${p.total_pts} pts`,
+                        p.total_pts != null && t('ux.active.pts', p.total_pts),
                         p.early_pts != null && p.early_pts_q != null && t('active.earlyPtsRow', p.early_pts, p.early_pts_q),
                         p.td_watch && t('active.tdWatch'),
                       ].filter(Boolean).join(' · ')}
                     </Text>
                   </View>
                   <TouchableOpacity onPress={() => togglePauseFav('players', pid, p.paused ?? false)} style={[styles.favPauseBtn, p.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}>
-                    <Text style={[styles.favPauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? 'OFF' : 'ON'}</Text>
+                    <Text style={[styles.favPauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? t('active.off') : t('active.on')}</Text>
                   </TouchableOpacity>
                 </View>
               ))}
@@ -897,7 +897,7 @@ export default function ActiveScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.favName, team.paused && { color: C.textMuted }]}>{team.team_name ?? team.team_id}</Text>
                     <Text style={styles.rowSub}>
-                      {team.drama_threshold != null ? `Drama ≥ ${team.drama_threshold}` : 'All alerts'}
+                      {team.drama_threshold != null ? t('ux.active.dramaMin', team.drama_threshold) : t('ux.active.allAlerts')}
                     </Text>
                   </View>
                   <TouchableOpacity
