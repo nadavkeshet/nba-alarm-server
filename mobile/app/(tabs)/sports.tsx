@@ -616,15 +616,16 @@ const BasketballRow = React.memo(function BasketballRow({
   onSelect: (game: BasketballGame, leagueId: string, yyyymmdd: string) => void;
 }) {
   const onTap = useCallback(() => onSelect(game, leagueId, yyyymmdd), [onSelect, game, leagueId, yyyymmdd]);
+  const { t } = useLanguage();
   const isLive = game.status === 'in';
   const isPost = game.status === 'post';
   let statusLabel = '';
   if (isLive && game.period && game.displayClock) {
     statusLabel = `Q${game.period} ${game.displayClock}`;
   } else if (isLive) {
-    statusLabel = 'LIVE';
+    statusLabel = t('ux.row.live');
   } else if (isPost) {
-    statusLabel = 'Final';
+    statusLabel = t('ux.row.final');
   } else if (game.kickoff) {
     statusLabel = new Date(game.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }

@@ -566,4 +566,8 @@ export const he = {
   'ux.battery.title':  'ההתראות עלולות להגיע באיחור',
   'ux.battery.body':   'אנדרואיד עלול להגביל את Clutch Alarm ברקע, ואז התראה עלולה להגיע באיחור. אפשר שימוש בסוללה ללא הגבלה כדי שההתראות יצלצלו בזמן.',
   'ux.battery.button': 'אפשר בהגדרות',
+
+  // Match rows
+  'ux.row.live':  'לייב',
+  'ux.row.final': 'סיום',
 };
