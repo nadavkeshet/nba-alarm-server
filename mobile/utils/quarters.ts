@@ -1,8 +1,8 @@
 import type { TFunc } from '../context/LanguageContext';
 
-/** Label for a basketball alarm's start quarter: "Q1".."Q4", or "Last 5'" for 5. */
-export function qLabel(q: number | string | undefined | null): string {
-  return String(q) === '5' ? "Last 5'" : `Q${q ?? '?'}`;
+/** "Q4" / "Last 5'", in the app's language. */
+export function qName(q: number | string | undefined | null, t: TFunc): string {
+  return String(q) === '5' ? t('ux.q.last5') : t('ux.q.name', q ?? '?');
 }
 
 /** "From Q4" / "From Last 5'", in the app's language. */

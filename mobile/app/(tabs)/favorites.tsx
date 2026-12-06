@@ -67,7 +67,7 @@ import type {
 import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SoccerTeamLogo } from '../../components/favorites/parts';
 import { SoccerCriteriaEditor } from '../../components/favorites/SoccerCriteriaEditor';
 import { makeStyles } from '../../components/favorites/styles';
-import { qLabel } from '../../utils/quarters';
+import { qFromLabel, qName } from '../../utils/quarters';
 
 const SETTINGS_CACHE_KEY = 'fav_settings_cache_v1';
 
@@ -989,7 +989,7 @@ export default function FavoritesScreen() {
                       <BballTeamLogo team={allTeams.find(t => t.id === team.team_id)} logoMap={bbLogoMap} size={36} />
                       <Text style={styles.favName}>{isHebrew ? teamFullToHe(team.team_name) : team.team_name}</Text>
                       <TouchableOpacity onPress={() => togglePauseTeam(team.team_id, team.paused ?? false)} style={[styles.pauseBtn, team.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
-                        <Text style={[styles.pauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? 'OFF' : 'ON'}</Text>
+                        <Text style={[styles.pauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity onPress={() => removeTeam(team.team_id)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
@@ -1092,7 +1092,7 @@ export default function FavoritesScreen() {
                     <View style={styles.favCardHeader}>
                       <Text style={styles.favName}>{p.name}</Text>
                       <TouchableOpacity onPress={() => togglePausePlayer(pid, p.paused ?? false)} style={[styles.pauseBtn, p.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
-                        <Text style={[styles.pauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? 'OFF' : 'ON'}</Text>
+                        <Text style={[styles.pauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity onPress={() => removePlayer(pid)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
@@ -1201,7 +1201,7 @@ export default function FavoritesScreen() {
                       />
                       <Text style={styles.favName}>{team.team_name ?? team.team_id}</Text>
                       <TouchableOpacity onPress={() => togglePauseSoccerTeam(team.team_id)} style={[styles.pauseBtn, edit.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
-                        <Text style={[styles.pauseBtnText, { color: edit.paused ? C.textMuted : C.liveGreen }]}>{edit.paused ? 'OFF' : 'ON'}</Text>
+                        <Text style={[styles.pauseBtnText, { color: edit.paused ? C.textMuted : C.liveGreen }]}>{edit.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity onPress={() => removeSoccerTeam(team.team_id)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
@@ -1307,7 +1307,7 @@ export default function FavoritesScreen() {
 
             {radar?.enabled && (
               <>
-                <Text style={[styles.inputLabel, { marginTop: 12 }]}>LEAGUES</Text>
+                <Text style={[styles.inputLabel, { marginTop: 12 }]}>{t('ux.search.leagues')}</Text>
                 <View style={styles.radarLeagueRow}>
                   {LEAGUES.map(lg => {
                     const active = radarLeagues.includes(lg.id);
@@ -1546,7 +1546,7 @@ export default function FavoritesScreen() {
               {pickedTeam ? (
                 <TouchableOpacity onPress={() => setPickedTeam(null)} style={styles.backBtn}>
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
-                  <Text style={styles.backBtnText}>Teams</Text>
+                  <Text style={styles.backBtnText}>{t('ux.fav.teams')}</Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
               <Text style={styles.modalTitle}>
@@ -1564,7 +1564,7 @@ export default function FavoritesScreen() {
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search team..."
+                    placeholder={t('ux.fav.searchTeam')}
                     placeholderTextColor={C.textMuted}
                     value={pickerSearch}
                     onChangeText={setPickerSearch}
@@ -1687,8 +1687,8 @@ export default function FavoritesScreen() {
                     <Ionicons name="information-circle-outline" size={14} color={C.textMuted} />
                     <Text style={styles.configSummaryText}>
                       {newTeamNoCondition
-                        ? `Alert fires at the start of ${qLabel(newTeamStartQ)}, any score`
-                        : `Alert fires when diff ≤ ${newTeamMaxDiff || 5} pts from ${qLabel(newTeamStartQ)}`}
+                        ? t('ux.fav.firesAtStart', qName(newTeamStartQ, t))
+                        : t('ux.fav.firesWhenDiff', newTeamMaxDiff || 5, qName(newTeamStartQ, t), qFromLabel(newTeamStartQ, t))}
                     </Text>
                   </View>
 
@@ -1733,7 +1733,7 @@ export default function FavoritesScreen() {
                 >
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
                   <Text style={styles.backBtnText}>
-                    {pickedPlayer ? pickedTeamForPlayer?.abbreviation : 'Teams'}
+                    {pickedPlayer ? pickedTeamForPlayer?.abbreviation : t('ux.fav.teams')}
                   </Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
@@ -1741,7 +1741,7 @@ export default function FavoritesScreen() {
                 {pickedPlayer
                   ? t('settings.configureAlert')
                   : pickedTeamForPlayer
-                    ? `${pickedTeamForPlayer.abbreviation} Roster`
+                    ? t('ux.fav.roster', pickedTeamForPlayer.abbreviation)
                     : t('settings.selectTeam')}
               </Text>
               <TouchableOpacity onPress={closePlayerModal} style={styles.closeBtn}>
@@ -1756,7 +1756,7 @@ export default function FavoritesScreen() {
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search player..."
+                    placeholder={t('ux.fav.searchPlayer')}
                     placeholderTextColor={C.textMuted}
                     value={pickerSearch}
                     onChangeText={setPickerSearch}
@@ -2013,7 +2013,7 @@ export default function FavoritesScreen() {
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
               <View style={{ width: 70 }} />
-              <Text style={styles.modalTitle}>Add League Monitor</Text>
+              <Text style={styles.modalTitle}>{t('ux.fav.addLeague')}</Text>
               <TouchableOpacity onPress={() => setLeaguePickerVisible(false)} style={styles.closeBtn}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
@@ -2064,11 +2064,11 @@ export default function FavoritesScreen() {
               {pickedSoccerTeam ? (
                 <TouchableOpacity onPress={() => setPickedSoccerTeam(null)} style={styles.backBtn}>
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
-                  <Text style={styles.backBtnText}>Teams</Text>
+                  <Text style={styles.backBtnText}>{t('ux.fav.teams')}</Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
               <Text style={styles.modalTitle}>
-                {pickedSoccerTeam ? pickedSoccerTeam.name : 'Add Soccer Team'}
+                {pickedSoccerTeam ? pickedSoccerTeam.name : t('ux.fav.addSoccerTeam')}
               </Text>
               <TouchableOpacity onPress={closeSoccerTeamModal} style={styles.closeBtn}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
@@ -2081,7 +2081,7 @@ export default function FavoritesScreen() {
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search team..."
+                    placeholder={t('ux.fav.searchTeam')}
                     placeholderTextColor={C.textMuted}
                     value={soccerTeamSearch}
                     onChangeText={setSoccerTeamSearch}
@@ -2137,7 +2137,7 @@ export default function FavoritesScreen() {
                       }}
                       ItemSeparatorComponent={ListSeparator}
                       contentContainerStyle={{ paddingBottom: 24 }}
-                      ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>No teams found</Text>}
+                      ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>{t('ux.noTeams')}</Text>}
                     />
                   )
                 ) : leagueBrowseLoading ? (
@@ -2211,7 +2211,7 @@ export default function FavoritesScreen() {
                     <SoccerTeamLogo teamId={pickedSoccerTeam.id} teamIds={pickedSoccerTeam.ids} name={pickedSoccerTeam.name} crestMap={teamCrestMap} size={36} />
                     <Text style={styles.configTitle}>{pickedSoccerTeam.name}</Text>
                   </View>
-                  <Text style={styles.configSub}>Configure alerts for when this team plays.</Text>
+                  <Text style={styles.configSub}>{t('ux.fav.configTeamSub')}</Text>
 
                   <SoccerCriteriaEditor
                     config={newSoccerConfig}
@@ -2280,12 +2280,12 @@ export default function FavoritesScreen() {
                 >
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
                   <Text style={styles.backBtnText} numberOfLines={1}>
-                    {pickedSoccerPlayer ? pickedWcTeam?.name ?? 'Players' : 'Teams'}
+                    {pickedSoccerPlayer ? pickedWcTeam?.name ?? t('ux.fav.players') : t('ux.fav.teams')}
                   </Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
               <Text style={styles.modalTitle} numberOfLines={1}>
-                {pickedSoccerPlayer ? pickedSoccerPlayer.name : pickedWcTeam ? pickedWcTeam.name : 'Add Soccer Player'}
+                {pickedSoccerPlayer ? pickedSoccerPlayer.name : pickedWcTeam ? pickedWcTeam.name : t('ux.fav.addSoccerPlayer')}
               </Text>
               <TouchableOpacity onPress={closeSoccerPlayerModal} style={styles.closeBtn}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
@@ -2300,7 +2300,7 @@ export default function FavoritesScreen() {
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search country..."
+                    placeholder={t('ux.fav.searchCountry')}
                     placeholderTextColor={C.textMuted}
                     value={soccerPlayerSearch}
                     onChangeText={setSoccerPlayerSearch}
@@ -2354,7 +2354,7 @@ export default function FavoritesScreen() {
               ) : wcSquadPlayers.length === 0 ? (
                 <View style={{ padding: 32, alignItems: 'center', gap: 8 }}>
                   <Ionicons name="people-outline" size={32} color={C.textMuted} />
-                  <Text style={[styles.emptyHint, { textAlign: 'center' }]}>Squad not available</Text>
+                  <Text style={[styles.emptyHint, { textAlign: 'center' }]}>{t('ux.fav.noSquad')}</Text>
                 </View>
               ) : (
                 <FlatList
@@ -2412,7 +2412,7 @@ export default function FavoritesScreen() {
                     {[pickedSoccerPlayer.team_name, pickedSoccerPlayer.position].filter(Boolean).join('  ·  ')}
                   </Text>
 
-                  <Text style={[styles.inputLabel, { marginBottom: 8 }]}>ALERT MODE</Text>
+                  <Text style={[styles.inputLabel, { marginBottom: 8 }]}>{t('soccer.alarm.modeHeader')}</Text>
                   <View style={styles.alertTypeRow}>
                     {(['alarm', 'silent'] as const).map(type => (
                       <TouchableOpacity

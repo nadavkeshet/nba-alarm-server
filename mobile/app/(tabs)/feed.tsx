@@ -650,6 +650,7 @@ function SearchFollowsModal({
   colors: ReturnType<typeof useTheme>['colors'];
 }) {
   const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
   const [query, setQuery]     = useState('');
   const [results, setResults] = useState<{ teams: SearchTeam[]; leagues: SearchLeague[] }>({ teams: [], leagues: [] });
   const [searching, setSearching] = useState(false);
@@ -939,7 +940,7 @@ function SearchFollowsModal({
                 {previewTeam.name}
               </Text>
               <TouchableOpacity onPress={onClose} style={searchStyles.doneBtn}>
-                <Text style={[searchStyles.doneTxt, { color: colors.textPrimary }]}>Done</Text>
+                <Text style={[searchStyles.doneTxt, { color: colors.textPrimary }]}>{t('ux.done')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -950,7 +951,7 @@ function SearchFollowsModal({
                 {/* ── Soccer upcoming ── */}
                 {upcomingMatches.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>UPCOMING</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>{t('ux.search.upcoming')}</Text>
                     {upcomingMatches.map(m => {
                       const isHome = m.home?.name === previewTeam.name;
                       const opp = isHome ? m.away?.name : m.home?.name;
@@ -971,14 +972,14 @@ function SearchFollowsModal({
                 {/* ── Basketball upcoming ── */}
                 {bbUpcoming.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>UPCOMING</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>{t('ux.search.upcoming')}</Text>
                     {bbUpcoming.map((g, i) => _bbGameRow(g, previewTeam.name, `bbu-${i}`))}
                   </>
                 )}
                 {/* ── Soccer recent ── */}
                 {recentMatches.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted, marginTop: 8 }]}>RECENT</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted, marginTop: 8 }]}>{t('ux.search.recent')}</Text>
                     {recentMatches.map(m => {
                       const isHome = m.home?.name === previewTeam.name;
                       const myScore  = isHome ? m.home?.score : m.away?.score;
@@ -1008,13 +1009,13 @@ function SearchFollowsModal({
                 {/* ── Basketball recent ── */}
                 {bbRecent.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted, marginTop: 8 }]}>RECENT</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted, marginTop: 8 }]}>{t('ux.search.recent')}</Text>
                     {bbRecent.map((g, i) => _bbGameRow(g, previewTeam.name, `bbr-${i}`))}
                   </>
                 )}
                 {!hasGames && (
                   <View style={searchStyles.placeholder}>
-                    <Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>No recent or upcoming games found</Text>
+                    <Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>{t('ux.search.noGames')}</Text>
                   </View>
                 )}
               </ScrollView>
@@ -1028,7 +1029,7 @@ function SearchFollowsModal({
                   return (
                     <View style={[searchStyles.addBtn, { backgroundColor: '#14532d' }]}>
                       <Ionicons name="checkmark-circle" size={20} color="#4ade80" />
-                      <Text style={[searchStyles.addBtnTxt, { color: '#4ade80' }]}>Added to Favorites!</Text>
+                      <Text style={[searchStyles.addBtnTxt, { color: '#4ade80' }]}>{t('ux.search.added')}</Text>
                     </View>
                   );
                 }
@@ -1036,14 +1037,14 @@ function SearchFollowsModal({
                   return (
                     <TouchableOpacity style={[searchStyles.addBtn, { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }]} onPress={handleAddRemove}>
                       <Ionicons name="star" size={18} color="#F59E0B" />
-                      <Text style={[searchStyles.addBtnTxt, { color: colors.textPrimary }]}>Following · Tap to remove</Text>
+                      <Text style={[searchStyles.addBtnTxt, { color: colors.textPrimary }]}>{t('ux.search.following')}</Text>
                     </TouchableOpacity>
                   );
                 }
                 return (
                   <TouchableOpacity style={[searchStyles.addBtn, { backgroundColor: colors.orange }]} onPress={handleAddRemove}>
                     <Ionicons name="star-outline" size={18} color="#fff" />
-                    <Text style={[searchStyles.addBtnTxt, { color: '#fff' }]}>Add to Favorites</Text>
+                    <Text style={[searchStyles.addBtnTxt, { color: '#fff' }]}>{t('ux.search.add')}</Text>
                   </TouchableOpacity>
                 );
               })()}
@@ -1058,7 +1059,7 @@ function SearchFollowsModal({
                 <TextInput
                   ref={inputRef}
                   style={[searchStyles.input, { color: colors.textPrimary }]}
-                  placeholder="Search teams & leagues…"
+                  placeholder={t('ux.search.placeholder')}
                   placeholderTextColor={colors.textMuted}
                   value={query}
                   onChangeText={setQuery}
@@ -1073,7 +1074,7 @@ function SearchFollowsModal({
                 )}
               </View>
               <TouchableOpacity onPress={onClose} style={searchStyles.doneBtn}>
-                <Text style={[searchStyles.doneTxt, { color: colors.textPrimary }]}>Done</Text>
+                <Text style={[searchStyles.doneTxt, { color: colors.textPrimary }]}>{t('ux.done')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -1096,7 +1097,7 @@ function SearchFollowsModal({
                         color={browseSport === sport ? '#FF6B00' : colors.textMuted}
                       />
                       <Text style={[searchStyles.pillTxt, { color: colors.textMuted }, browseSport === sport && searchStyles.pillTxtActive]}>
-                        {sport === 'football' ? 'Football' : 'Basketball'}
+                        {sport === 'football' ? t('sport.football') : t('sport.basketball')}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -1188,7 +1189,7 @@ function SearchFollowsModal({
                         </TouchableOpacity>
                       );
                     }}
-                    ListEmptyComponent={<View style={searchStyles.placeholder}><Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>No teams found</Text></View>}
+                    ListEmptyComponent={<View style={searchStyles.placeholder}><Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>{t('ux.noTeams')}</Text></View>}
                     contentContainerStyle={{ paddingBottom: 40 }}
                   />
                 )}
@@ -1201,7 +1202,7 @@ function SearchFollowsModal({
               <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 {results.leagues.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>LEAGUES</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>{t('ux.search.leagues')}</Text>
                     {results.leagues.map(league => {
                       const followed = isLeagueFollowed(localStore, league.id);
                       return (
@@ -1219,7 +1220,7 @@ function SearchFollowsModal({
                 )}
                 {results.teams.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>TEAMS</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>{t('ux.search.teams')}</Text>
                     {results.teams.map(team => {
                       const followed = isTeamFollowed(localStore, team.id);
                       const initials = (team.name ?? '').split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -1262,7 +1263,7 @@ function EmptyFavoritesState({ colors, t, onSearch }: { colors: ReturnType<typeo
       <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>{t('favorites.feed.empty.subtitle')}</Text>
       <TouchableOpacity onPress={onSearch} style={[styles.searchCta, { backgroundColor: colors.card, borderColor: colors.border }]} activeOpacity={0.7}>
         <Ionicons name="search-outline" size={16} color={colors.textPrimary} />
-        <Text style={[styles.searchCtaTxt, { color: colors.textPrimary }]}>Search teams & leagues</Text>
+        <Text style={[styles.searchCtaTxt, { color: colors.textPrimary }]}>{t('ux.search.cta')}</Text>
       </TouchableOpacity>
     </View>
   );

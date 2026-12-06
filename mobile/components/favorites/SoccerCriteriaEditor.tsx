@@ -231,8 +231,8 @@ export function SoccerCriteriaEditor({
         <View style={row}>
           <Ionicons name="flag-outline" size={18} color={notifyAtKickoff ? colors.orange : colors.textMuted} style={{ width: 22 }} />
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>Notify at Kickoff</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>Also notify when the match starts</Text>
+            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('ux.fav.notifyKickoff')}</Text>
+            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('ux.fav.notifyKickoffSub')}</Text>
           </View>
           <FbToggle value={notifyAtKickoff} onValueChange={onChangeNotifyAtKickoff} />
         </View>
