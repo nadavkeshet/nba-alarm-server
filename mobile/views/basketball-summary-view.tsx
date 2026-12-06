@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 import { apiGet } from '../services/api';
 
 interface BasketballGame {
@@ -71,6 +72,7 @@ async function fetchSummary(gameId: string): Promise<unknown> {
 
 export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClose, onSetAlarm }: Props) {
   const { colors } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const [summary, setSummary] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
@@ -145,9 +147,9 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
   const isLive     = game.status === 'in';
 
   const statusLabel =
-    game.status === 'post' ? 'FINAL'
+    game.status === 'post' ? t('status.final')
     : game.status === 'in'  ? `Q${game.period ?? ''} ${game.displayClock ?? ''}`.trim()
-    : game.kickoff ?? 'Upcoming';
+    : game.kickoff ?? t('ux.game.upcoming');
 
   // ── Details: quarters ─────────────────────────────────────────────────────
 
@@ -164,7 +166,7 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
 
     return (
       <View style={[styles.card, { backgroundColor: colors.card }]}>
-        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>QUARTER BY QUARTER</Text>
+        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>{t('ux.game.quarters')}</Text>
         <View style={styles.qRow}>
           <Text style={[styles.qTeamCol, { color: colors.textMuted }]} />
           {labels.map(l => <Text key={l} style={[styles.qCell, styles.qHeader, { color: colors.textMuted }]}>{l}</Text>)}
@@ -201,15 +203,15 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
     return (
       <View style={[styles.card, { backgroundColor: colors.card }]}>
         <View style={styles.cardTitleRow}>
-          <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>PREDICTION</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>{t('ux.game.prediction')}</Text>
           {prediction.is_correct != null && (
             <Text style={{ fontSize: 11, fontWeight: '700', color: prediction.is_correct ? '#3fb950' : colors.textMuted }}>
-              {prediction.is_correct ? 'Model called it ✓' : 'Model missed'}
+              {prediction.is_correct ? t('ux.game.modelRight') : t('ux.game.modelMissed')}
             </Text>
           )}
         </View>
 
-        <Text style={[styles.predSubtitle, { color: colors.textMuted }]}>WIN PROBABILITY</Text>
+        <Text style={[styles.predSubtitle, { color: colors.textMuted }]}>{t('ux.game.winProb')}</Text>
         <View style={styles.probRow}>
           <Text style={[styles.probPct, { color: colors.textPrimary }]}>{awayWinPct}%</Text>
           <View style={styles.probBar}>
@@ -284,7 +286,7 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
 
     return (
       <View style={[styles.card, { backgroundColor: colors.card }]}>
-        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>TOP PERFORMERS</Text>
+        <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>{t('ux.game.topPerformers')}</Text>
         <View style={styles.performersGrid}>
           <View style={[styles.performerCol, { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.border }]}>
             <Text style={[styles.performerTeamLabel, { color: '#ef4444' }]} numberOfLines={1}>
@@ -318,12 +320,12 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
           <Text style={[styles.bsTeamName, { color: colors.accentBlue }]}>{name}</Text>
           {isLive && (
             <View style={styles.livePill}>
-              <Text style={styles.liveText}>LIVE</Text>
+              <Text style={styles.liveText}>{t('status.live')}</Text>
             </View>
           )}
         </View>
         <View style={styles.bsRow}>
-          <Text style={[styles.playerCol, styles.headerText]}>PLAYER</Text>
+          <Text style={[styles.playerCol, styles.headerText]}>{t('ux.game.player')}</Text>
           {BS_COLS.map(c => <Text key={c} style={[styles.statCol, styles.headerText]}>{c}</Text>)}
         </View>
         {sorted.map((p, i) => (
@@ -407,7 +409,7 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
     const groups: any[] = scope?.groups ?? [];
     if (!groups.length) return (
       <View style={styles.centered}>
-        <Text style={[styles.emptyText, { color: colors.textMuted }]}>Team statistics unavailable.</Text>
+        <Text style={[styles.emptyText, { color: colors.textMuted }]}>{t('ux.game.noTeamStats')}</Text>
       </View>
     );
     return (
@@ -484,9 +486,9 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
   // ── Tab bar ───────────────────────────────────────────────────────────────
 
   const TABS: { key: Tab; label: string; icon: string }[] = [
-    { key: 'details',  label: 'Details',    icon: 'list-outline' },
-    { key: 'boxscore', label: 'Box Score',  icon: 'grid-outline' },
-    { key: 'stats',    label: 'Statistics', icon: 'bar-chart-outline' },
+    { key: 'details',  label: t('ux.game.tabDetails'),  icon: 'list-outline' },
+    { key: 'boxscore', label: t('ux.game.tabBoxScore'), icon: 'grid-outline' },
+    { key: 'stats',    label: t('ux.game.tabStats'),    icon: 'bar-chart-outline' },
   ];
 
   const renderTabBar = () => (
@@ -540,7 +542,7 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
                 {renderTeamTable(boxScore.away_box, awayRef?.name ?? game.awayTeam)}
                 {renderTeamTable(boxScore.home_box, homeRef?.name ?? game.homeTeam)}
               </>
-            : <View style={styles.centered}><Text style={[styles.emptyText, { color: colors.textMuted }]}>Boxscore unavailable.</Text></View>
+            : <View style={styles.centered}><Text style={[styles.emptyText, { color: colors.textMuted }]}>{t('ux.game.noBoxScore')}</Text></View>
           }
           <View style={{ height: 32 }} />
         </ScrollView>
@@ -557,7 +559,7 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
             <Ionicons name="chevron-down" size={24} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={[styles.navTitle, { color: colors.textMuted }]}>Game Summary</Text>
+          <Text style={[styles.navTitle, { color: colors.textMuted }]}>{t('ux.game.summary')}</Text>
           {isLive && onSetAlarm ? (
             <TouchableOpacity onPress={onSetAlarm} hitSlop={8} style={styles.closeBtn}>
               <Ionicons name="notifications-outline" size={22} color={colors.orange} />

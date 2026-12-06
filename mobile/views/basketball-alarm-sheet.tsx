@@ -374,7 +374,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                   <View style={styles.rosterLoading}>
                     <Text style={styles.rosterLoadingText}>{t('alarm.noRoster')}</Text>
                     <TouchableOpacity onPress={loadRoster} style={{ marginTop: 8, padding: 8 }}>
-                      <Text style={[styles.rosterLoadingText, { color: C.accentBlue }]}>Retry</Text>
+                      <Text style={[styles.rosterLoadingText, { color: C.accentBlue }]}>{t('home.retry')}</Text>
                     </TouchableOpacity>
                   </View>
                 ) : (

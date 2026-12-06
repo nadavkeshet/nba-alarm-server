@@ -789,7 +789,7 @@ function PlayerAlarmTab({
           style={[styles.retryBtn, { backgroundColor: colors.orange, marginTop: 8 }]}
           onPress={onRetry}
         >
-          <Text style={styles.retryBtnText}>Try Again</Text>
+          <Text style={styles.retryBtnText}>{t('active.tryAgain')}</Text>
         </TouchableOpacity>
       </View>
     );

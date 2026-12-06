@@ -266,7 +266,7 @@ export function MatchSummaryView({ match, visible, onClose, onSetAlarm }: Props)
             >
               <Ionicons name="notifications-outline" size={18} color={colors.orange} />
               <Text style={[styles.alarmStripText, { color: colors.orange }]}>
-                {live ? 'Set Match Alarm' : 'Set Alarm'}
+                {live ? t('ux.game.setMatchAlarm') : t('alarm.setAlarm')}
               </Text>
               <Ionicons name="chevron-forward" size={16} color={colors.orange} />
             </TouchableOpacity>
@@ -337,7 +337,7 @@ export function MatchSummaryView({ match, visible, onClose, onSetAlarm }: Props)
                     .finally(() => setLoading(false));
                 }}
               >
-                <Text style={styles.retryBtnText}>Retry</Text>
+                <Text style={styles.retryBtnText}>{t('home.retry')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -540,6 +540,7 @@ function IncidentsSection({
   incidents: Incident[];
   colors: ReturnType<typeof useTheme>['colors'];
 }) {
+  const { t: tr } = useLanguage();
   // Filter to only meaningful events; skip period markers and injury-time notices
   const visible = incidents.filter(inc => {
     const t = inc.type ?? '';
@@ -549,7 +550,7 @@ function IncidentsSection({
   if (visible.length === 0) {
     return (
       <View style={styles.centered}>
-        <Text style={{ color: colors.textMuted }}>No events yet</Text>
+        <Text style={{ color: colors.textMuted }}>{tr('ux.game.noEvents')}</Text>
       </View>
     );
   }
@@ -657,7 +658,7 @@ function StatsSection({
   if (!home && !away) {
     return (
       <View style={styles.centered}>
-        <Text style={{ color: colors.textMuted }}>No stats available</Text>
+        <Text style={{ color: colors.textMuted }}>{t('ux.game.noStats')}</Text>
       </View>
     );
   }
@@ -795,7 +796,7 @@ function LineupsSection({
         ) : null}
         {isPredicted && (
           <View style={[styles.predictedChip, { backgroundColor: colors.orange + '22', borderColor: colors.orange }]}>
-            <Text style={[styles.predictedText, { color: colors.orange }]}>Predicted</Text>
+            <Text style={[styles.predictedText, { color: colors.orange }]}>{t('ux.game.predicted')}</Text>
           </View>
         )}
       </View>
@@ -806,7 +807,7 @@ function LineupsSection({
       {/* Substitutes */}
       {team.substitutes.length > 0 && (
         <>
-          <Text style={[styles.lineupsGroupLabel, { color: colors.textMuted, marginTop: 16 }]}>SUBSTITUTES</Text>
+          <Text style={[styles.lineupsGroupLabel, { color: colors.textMuted, marginTop: 16 }]}>{t('ux.game.subs')}</Text>
           {team.substitutes.map((p, i) => (
             <View key={p.id ?? i} style={[styles.playerRow, { borderBottomColor: colors.borderMuted }]}>
               <PlayerAvatar player={p} size={32} dimmed />
@@ -987,6 +988,7 @@ function DramaTimelineChart({
   incidents: Incident[];
   colors: ReturnType<typeof useTheme>['colors'];
 }) {
+  const { t } = useLanguage();
   const [chartW, setChartW] = useState(0);
   const CHART_H = 76;
 
@@ -1022,7 +1024,7 @@ function DramaTimelineChart({
     <View style={[tlStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       {/* Header row */}
       <View style={tlStyles.header}>
-        <Text style={[tlStyles.title, { color: colors.textMuted }]}>DRAMA TIMELINE</Text>
+        <Text style={[tlStyles.title, { color: colors.textMuted }]}>{t('ux.game.dramaTimeline')}</Text>
         <View style={[tlStyles.peakBadge, {
           backgroundColor: peak >= 7 ? colors.orange + '22' : colors.border,
         }]}>
