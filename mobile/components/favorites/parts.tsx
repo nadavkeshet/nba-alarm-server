@@ -1,9 +1,10 @@
 /** Small presentational pieces of the Favorites screen. */
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import React, { useRef } from 'react';
+import Slider from '@react-native-community/slider';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { Animated, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import { TeamBadge } from '../TeamBadge';
 import { LeagueCatalog } from '../../services/league-catalog';
 import type { CachedTeam, IoniconName } from './types';
@@ -24,6 +25,45 @@ export const QRow = React.memo(function QRow({ value, onChange, quarters = ['1',
     </View>
   );
 });
+
+/**
+ * A label, its number and a slider. While the thumb moves, the number updates
+ * here only; the screen gets the value when the finger lifts. Alert Settings
+ * is one large screen, and redrawing all of it on every step made the thumb
+ * lag behind the finger.
+ */
+export function SliderField({ label, value, onChange, min, max, step = 1, styles, rowStyle }: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  min: number;
+  max: number;
+  step?: number;
+  styles: FavStyles;
+  rowStyle?: StyleProp<ViewStyle>;
+}) {
+  const { colors: C } = useTheme();
+  const [live, setLive] = useState(value);
+  const dragging = useRef(false);
+  // Follow outside changes (a reset, a reload), but not mid-drag.
+  useEffect(() => { if (!dragging.current) setLive(value); }, [value]);
+  return (
+    <>
+      <View style={[styles.sliderRow, rowStyle]}>
+        <Text style={styles.inputLabel}>{label}</Text>
+        <Text style={styles.sliderValue}>{live}</Text>
+      </View>
+      <Slider
+        style={styles.slider}
+        minimumValue={min} maximumValue={max} step={step}
+        value={value}
+        onValueChange={v => { dragging.current = true; setLive(v); }}
+        onSlidingComplete={v => { dragging.current = false; setLive(v); if (v !== value) onChange(v); }}
+        minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
+      />
+    </>
+  );
+}
 
 export function SoccerTeamLogo({
   teamId, teamIds, name, crestMap, logo, size = 32,

@@ -64,7 +64,7 @@ import type {
   HistoricalCats,
   IoniconName,
 } from '../../components/favorites/types';
-import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SoccerTeamLogo } from '../../components/favorites/parts';
+import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SliderField, SoccerTeamLogo } from '../../components/favorites/parts';
 import { SoccerCriteriaEditor } from '../../components/favorites/SoccerCriteriaEditor';
 import { makeStyles } from '../../components/favorites/styles';
 import { SkeletonAlarmCard } from '../../components/skeleton-card';
@@ -1079,16 +1079,11 @@ export default function FavoritesScreen() {
 
                     {!edit.notify_at_start && (
                       <>
-                        <View style={styles.sliderRow}>
-                          <Text style={styles.inputLabel}>{t('settings.maxDiff')}</Text>
-                          <Text style={styles.sliderValue}>{edit.max_diff}</Text>
-                        </View>
-                        <Slider
-                          style={styles.slider}
-                          minimumValue={1} maximumValue={25} step={1}
+                        <SliderField
+                          label={t('settings.maxDiff')} min={1} max={25}
                           value={edit.max_diff}
-                          onValueChange={v => setTeamEdits(prev => ({ ...prev, [team.team_id]: { ...edit, max_diff: v } }))}
-                          minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
+                          onChange={v => setTeamEdits(prev => ({ ...prev, [team.team_id]: { ...edit, max_diff: v } }))}
+                          styles={styles}
                         />
                       </>
                     )}
@@ -1176,11 +1171,7 @@ export default function FavoritesScreen() {
                       </View>
                       {edit.totalPtsEnabled && (
                         <>
-                          <View style={[styles.sliderRow, { marginTop: 10 }]}>
-                            <Text style={styles.inputLabel}>{t('settings.ptsThreshold')}</Text>
-                            <Text style={styles.sliderValue}>{edit.total_pts}</Text>
-                          </View>
-                          <Slider style={styles.slider} minimumValue={1} maximumValue={80} step={1} value={edit.total_pts} onValueChange={v => setEdit({ total_pts: v })} minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange} />
+                          <SliderField label={t('settings.ptsThreshold')} min={1} max={80} value={edit.total_pts} onChange={v => setEdit({ total_pts: v })} styles={styles} rowStyle={{ marginTop: 10 }} />
                         </>
                       )}
                     </View>
@@ -1192,11 +1183,7 @@ export default function FavoritesScreen() {
                       </View>
                       {edit.hotStartEnabled && (
                         <>
-                          <View style={[styles.sliderRow, { marginTop: 10 }]}>
-                            <Text style={styles.inputLabel}>{t('settings.ptsThreshold')}</Text>
-                            <Text style={styles.sliderValue}>{edit.early_pts}</Text>
-                          </View>
-                          <Slider style={styles.slider} minimumValue={1} maximumValue={80} step={1} value={edit.early_pts} onValueChange={v => setEdit({ early_pts: v })} minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange} />
+                          <SliderField label={t('settings.ptsThreshold')} min={1} max={80} value={edit.early_pts} onChange={v => setEdit({ early_pts: v })} styles={styles} rowStyle={{ marginTop: 10 }} />
                           <Text style={styles.inputLabel}>{t('settings.byEndOfQ')}</Text>
                           <QRow value={edit.early_pts_q} onChange={q => setEdit({ early_pts_q: q })} quarters={['1', '2', '3']} styles={styles} />
                         </>
@@ -1389,11 +1376,7 @@ export default function FavoritesScreen() {
                     );
                   })}
                 </View>
-                <View style={styles.sliderRow}>
-                  <Text style={styles.inputLabel}>{t('settings.maxDiff')}</Text>
-                  <Text style={styles.sliderValue}>{radarMaxDiff}</Text>
-                </View>
-                <Slider style={styles.slider} minimumValue={1} maximumValue={25} step={1} value={Number(radarMaxDiff)} onValueChange={v => setRadarMaxDiff(String(v))} minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange} />
+                <SliderField label={t('settings.maxDiff')} min={1} max={25} value={Number(radarMaxDiff)} onChange={v => setRadarMaxDiff(String(v))} styles={styles} />
                 <Text style={styles.inputLabel}>{t('settings.startFrom')}</Text>
                 <QRow value={radarStartQ} onChange={setRadarStartQ} styles={styles} />
                 <TouchableOpacity style={styles.updateBtn} onPress={() => patchGlobalRadar({ max_diff: parseInt(radarMaxDiff, 10) || 5, start_quarter: parseInt(radarStartQ, 10) || 4, leagues: radarLeagues })} disabled={saving}>
@@ -1712,16 +1695,7 @@ export default function FavoritesScreen() {
 
                   {!newTeamNoCondition && (
                     <>
-                      <View style={styles.sliderRow}>
-                        <Text style={styles.inputLabel}>{t('settings.maxDiff')}</Text>
-                        <Text style={styles.sliderValue}>{newTeamMaxDiff}</Text>
-                      </View>
-                      <Slider
-                        style={styles.slider}
-                        minimumValue={1} maximumValue={25} step={1}
-                        value={newTeamMaxDiff} onValueChange={setNewTeamMaxDiff}
-                        minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
-                      />
+                      <SliderField label={t('settings.maxDiff')} min={1} max={25} value={newTeamMaxDiff} onChange={setNewTeamMaxDiff} styles={styles} />
                     </>
                   )}
 
@@ -1966,16 +1940,7 @@ export default function FavoritesScreen() {
                     </View>
                     {newTotalPtsEnabled && (
                       <>
-                        <View style={[styles.sliderRow, { marginTop: 10 }]}>
-                          <Text style={styles.inputLabel}>{t('settings.ptsThreshold')}</Text>
-                          <Text style={styles.sliderValue}>{newTotalPts}</Text>
-                        </View>
-                        <Slider
-                          style={styles.slider}
-                          minimumValue={1} maximumValue={80} step={1}
-                          value={newTotalPts} onValueChange={setNewTotalPts}
-                          minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
-                        />
+                        <SliderField label={t('settings.ptsThreshold')} min={1} max={80} value={newTotalPts} onChange={setNewTotalPts} styles={styles} rowStyle={{ marginTop: 10 }} />
                       </>
                     )}
                   </View>
@@ -1990,16 +1955,7 @@ export default function FavoritesScreen() {
                     </View>
                     {newHotStartEnabled && (
                       <>
-                        <View style={[styles.sliderRow, { marginTop: 10 }]}>
-                          <Text style={styles.inputLabel}>{t('settings.ptsThreshold')}</Text>
-                          <Text style={styles.sliderValue}>{newHotStartPts}</Text>
-                        </View>
-                        <Slider
-                          style={styles.slider}
-                          minimumValue={1} maximumValue={80} step={1}
-                          value={newHotStartPts} onValueChange={setNewHotStartPts}
-                          minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
-                        />
+                        <SliderField label={t('settings.ptsThreshold')} min={1} max={80} value={newHotStartPts} onChange={setNewHotStartPts} styles={styles} rowStyle={{ marginTop: 10 }} />
                         <Text style={styles.inputLabel}>{t('settings.byEndOfQ')}</Text>
                         <QRow value={newHotStartQ} onChange={setNewHotStartQ} quarters={['1', '2', '3']} styles={styles} />
                       </>
