@@ -2,16 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { en } from '../i18n/en';
 import { he } from '../i18n/he';
+import { LANG_KEY } from '../constants/storage-keys';
 
 export type Lang = 'en' | 'he';
-
-const LANG_KEY = 'nba_alarm_lang';
 
 const TRANSLATIONS = { en, he } as const;
 
 export type TFunc = (key: string, ...args: (string | number)[]) => string;
 
-function makeT(lang: Lang): TFunc {
+export function makeT(lang: Lang): TFunc {
   return (key: string, ...args: (string | number)[]): string => {
     let str: string =
       (TRANSLATIONS[lang] as Record<string, string>)[key] ??
@@ -29,6 +28,8 @@ interface LanguageContextValue {
   t:              TFunc;
   toggleLanguage: () => void;
   isHebrew:       boolean;
+  /** False until the saved language is read, so the app can keep the splash up. */
+  ready:          boolean;
 }
 
 const LanguageContext = createContext<LanguageContextValue>({
@@ -36,15 +37,20 @@ const LanguageContext = createContext<LanguageContextValue>({
   t:              makeT('en'),
   toggleLanguage: () => {},
   isHebrew:       false,
+  ready:          true,
 });
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLang] = useState<Lang>('en');
+  const [lang, setLang]   = useState<Lang>('en');
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem(LANG_KEY).then(val => {
-      if (val === 'en' || val === 'he') setLang(val);
-    });
+    AsyncStorage.getItem(LANG_KEY)
+      .then(val => {
+        if (val === 'en' || val === 'he') setLang(val);
+      })
+      .catch(() => {})
+      .finally(() => setReady(true));
   }, []);
 
   const toggleLanguage = useCallback(() => {
@@ -58,8 +64,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const t = useMemo(() => makeT(lang), [lang]);
 
   const value = useMemo(
-    () => ({ lang, t, toggleLanguage, isHebrew: lang === 'he' }),
-    [lang, t, toggleLanguage],
+    () => ({ lang, t, toggleLanguage, isHebrew: lang === 'he', ready }),
+    [lang, t, toggleLanguage, ready],
   );
 
   return (

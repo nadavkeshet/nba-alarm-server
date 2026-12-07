@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme, type AppColors } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { friendlyError } from '../utils/errors';
 import { BasketballToggle } from '../components/basketball-toggle';
 import { TeamBadge } from '../components/TeamBadge';
 import { apiGet, apiPostJson } from '../services/api';
@@ -45,6 +46,8 @@ interface Props {
 }
 
 const ALARM_CHANNEL = 'classic_alarm';
+/** How long "Saved!" stays on the button before the sheet closes (same as football). */
+const SAVED_CLOSE_MS = 900;
 
 export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClose, onAlarmSet }: Props) {
   const { colors: C } = useTheme();
@@ -57,6 +60,10 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
   const [alertType, setAlertType]         = useState<'alarm' | 'silent'>('alarm');
   const [saving, setSaving]               = useState(false);
   const [saveError, setSaveError]         = useState<string | null>(null);
+  const [didSave, setDidSave]             = useState(false);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Don't let a pending auto-close fire after the sheet is gone.
+  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
 
   // ── Game alarm state ────────────────────────────────────────────────────────
   const [noCondition, setNoCondition]     = useState(false);
@@ -132,11 +139,21 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     setTdWatchEnabled(false);
     setSaving(false);
     setSaveError(null);
+    setDidSave(false);
+    if (savedTimer.current) { clearTimeout(savedTimer.current); savedTimer.current = null; }
   };
 
   const handleClose = () => {
     resetState();
     onClose();
+  };
+
+  // Show "Saved!" on the button for a moment, then close, as the football
+  // sheet does, so the user sees the alarm was set before the sheet goes.
+  const showSavedThenClose = () => {
+    setSaving(false);
+    setDidSave(true);
+    savedTimer.current = setTimeout(handleClose, SAVED_CLOSE_MS);
   };
 
   // ── Game alarm submit ───────────────────────────────────────────────────────
@@ -145,7 +162,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     setSaveError(null);
     try {
       const token = await AsyncStorage.getItem(FCM_TOKEN_KEY).catch(() => null);
-      if (!token) { setSaveError('Push token unavailable. Restart the app.'); setSaving(false); return; }
+      if (!token) { setSaveError(t('ux.err.noToken')); setSaving(false); return; }
       const resp = await apiPostJson('/start-alarm', {
         game_id:         game.id,
         game_name:       `${game.awayTeam} at ${game.homeTeam}`,
@@ -163,14 +180,14 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
       if (resp.ok) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         onAlarmSet?.();
-        handleClose();
+        showSavedThenClose();
       } else {
         const msg = await resp.text().catch(() => '');
-        setSaveError(msg || `Server error ${resp.status}`);
+        setSaveError(friendlyError(`HTTP ${resp.status} ${msg}`, t));
         setSaving(false);
       }
-    } catch (e: any) {
-      setSaveError(e?.message ?? 'Could not reach server');
+    } catch (e: unknown) {
+      setSaveError(friendlyError(e, t));
       setSaving(false);
     }
   };
@@ -183,7 +200,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
     setSaveError(null);
     try {
       const token = await AsyncStorage.getItem(FCM_TOKEN_KEY).catch(() => null);
-      if (!token) { setSaveError('Push token unavailable. Restart the app.'); setSaving(false); return; }
+      if (!token) { setSaveError(t('ux.err.noToken')); setSaving(false); return; }
 
       const conditions: Array<{ condition: string; pts_threshold: number; quarter_deadline: number }> = [];
       if (ptsGoalEnabled) conditions.push({ condition: 'pts_goal', pts_threshold: ptsGoalThreshold, quarter_deadline: 0 });
@@ -209,15 +226,15 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
       const failed = results.find(r => !r.ok);
       if (failed) {
         const msg = await failed.text().catch(() => '');
-        setSaveError(msg || `Server error ${failed.status}`);
+        setSaveError(friendlyError(`HTTP ${failed.status} ${msg}`, t));
         setSaving(false);
         return;
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onAlarmSet?.();
-      handleClose();
-    } catch (e: any) {
-      setSaveError(e?.message ?? 'Could not reach server');
+      showSavedThenClose();
+    } catch (e: unknown) {
+      setSaveError(friendlyError(e, t));
       setSaving(false);
     }
   };
@@ -239,7 +256,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                 <Text style={styles.subtitle}>{t('alarm.setAlarmFor')}</Text>
                 <Text style={styles.gameName}>{game.awayTeam} at {game.homeTeam}</Text>
               </View>
-              <TouchableOpacity onPress={handleClose} style={styles.closeBtn}>
+              <TouchableOpacity onPress={handleClose} style={styles.closeBtn} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -342,8 +359,13 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                           style={[styles.quarterBtn, startQuarter === q && styles.quarterBtnActive]}
                           onPress={() => setStartQuarter(q)}
                         >
-                          <Text style={[styles.quarterText, startQuarter === q && styles.quarterTextActive]}>
-                            {q === '5' ? "Last 5'" : `Q${q}`}
+                          <Text
+                            style={[styles.quarterText, startQuarter === q && styles.quarterTextActive]}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.7}
+                          >
+                            {q === '5' ? t('ux.q.last5Short') : `Q${q}`}
                           </Text>
                         </TouchableOpacity>
                       ))}
@@ -352,10 +374,14 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                 )}
 
                 {saveError && <Text style={styles.saveError}>{saveError}</Text>}
-                <TouchableOpacity style={[styles.setBtn, saving && styles.setBtnDisabled]} onPress={handleSetGameAlarm} disabled={saving}>
+                <TouchableOpacity
+                  style={[styles.setBtn, didSave && styles.setBtnSaved, saving && styles.setBtnDisabled]}
+                  onPress={handleSetGameAlarm}
+                  disabled={saving || didSave}
+                >
                   {saving
                     ? <ActivityIndicator color="#fff" />
-                    : <Text style={styles.setBtnText}>{t('alarm.setAlarm')}</Text>
+                    : <Text style={styles.setBtnText}>{didSave ? t('soccer.alarm.saved') : t('alarm.setAlarm')}</Text>
                   }
                 </TouchableOpacity>
               </>
@@ -373,7 +399,7 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                   <View style={styles.rosterLoading}>
                     <Text style={styles.rosterLoadingText}>{t('alarm.noRoster')}</Text>
                     <TouchableOpacity onPress={loadRoster} style={{ marginTop: 8, padding: 8 }}>
-                      <Text style={[styles.rosterLoadingText, { color: C.accentBlue }]}>Retry</Text>
+                      <Text style={[styles.rosterLoadingText, { color: C.accentBlue }]}>{t('home.retry')}</Text>
                     </TouchableOpacity>
                   </View>
                 ) : (
@@ -497,10 +523,14 @@ export function BasketballAlarmSheet({ game, leagueId, yyyymmdd, visible, onClos
                     </View>
 
                     {saveError && <Text style={styles.saveError}>{saveError}</Text>}
-                    <TouchableOpacity style={[styles.setBtn, saving && styles.setBtnDisabled]} onPress={handleSetPlayerAlarm} disabled={saving}>
+                    <TouchableOpacity
+                      style={[styles.setBtn, didSave && styles.setBtnSaved, saving && styles.setBtnDisabled]}
+                      onPress={handleSetPlayerAlarm}
+                      disabled={saving || didSave}
+                    >
                       {saving
                         ? <ActivityIndicator color="#fff" />
-                        : <Text style={styles.setBtnText}>{t('alarm.setAlarm')}</Text>
+                        : <Text style={styles.setBtnText}>{didSave ? t('soccer.alarm.saved') : t('alarm.setAlarm')}</Text>
                       }
                     </TouchableOpacity>
                   </>
@@ -590,7 +620,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
 
   quarterRow: { flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 20 },
   quarterBtn: {
-    flex: 1, height: 46, borderRadius: 10,
+    flex: 1, height: 46, borderRadius: 10, paddingHorizontal: 4,
     backgroundColor: C.bg, justifyContent: 'center', alignItems: 'center',
     borderWidth: 1, borderColor: C.border,
   },
@@ -603,6 +633,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     alignItems: 'center', marginTop: 4,
   },
   setBtnDisabled: { opacity: 0.6 },
+  setBtnSaved: { backgroundColor: C.liveGreen },
   setBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   saveError: { color: C.red, fontSize: 12, textAlign: 'center', marginBottom: 8, marginTop: 4 },
 

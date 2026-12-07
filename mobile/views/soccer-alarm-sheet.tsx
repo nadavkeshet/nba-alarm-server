@@ -13,7 +13,9 @@ import { Image } from 'expo-image';
 import Slider from '@react-native-community/slider';
 
 import { useTheme } from '../context/ThemeContext';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage, type TFunc } from '../context/LanguageContext';
+import { friendlyError } from '../utils/errors';
+import * as Haptics from 'expo-haptics';
 import { BasketballToggle } from '../components/basketball-toggle';
 import { LeagueCatalog } from '../services/league-catalog';
 import { createAlarm, getLineups, getTeamSquad } from '../services/soccer-service';
@@ -210,7 +212,7 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
     setIsSaving(true);
     try {
       const userToken = await AsyncStorage.getItem(FCM_TOKEN_KEY);
-      if (!userToken) throw new Error('No token');
+      if (!userToken) { setSaveError(t('ux.err.noToken')); return; }
 
       const matchName = `${match.home.name} vs ${match.away.name}`;
 
@@ -270,18 +272,23 @@ export function SoccerAlarmSheet({ match, visible, onClose }: Props) {
         });
       }
 
+      // Same as the basketball sheet: a success buzz, "Saved!" for a moment, then close.
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setDidSave(true);
-      setTimeout(onClose, 800);
-    } catch (e: any) {
-      setSaveError(e.message ?? t('alarm.serverError'));
+      setTimeout(onClose, 900);
+    } catch (e: unknown) {
+      setSaveError(friendlyError(e, t));
     } finally {
       setIsSaving(false);
     }
   };
 
   const league = LeagueCatalog.info(match.competition);
+  // Day and month in the app's language; the clock as the phone shows it.
+  // The LRM keeps a 12-hour time in order ("4:30 PM", not "PM 4:30") after a
+  // Hebrew date.
   const kickoffStr = match.kickoff
-    ? new Date(match.kickoff).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
+    ? `${new Date(match.kickoff).toLocaleDateString(t('ux.dateLocale'), { month: 'short', day: 'numeric' })}, \u200E${new Date(match.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
     : '';
 
   const band = thresholdBand(dramaThreshold);
@@ -506,7 +513,7 @@ function MatchAlarmTab({
   cpPenalty: boolean; onCpPenalty: (v: boolean) => void;
   bcSensitivity: 'low' | 'medium' | 'high'; onBcSensitivity: (v: 'low' | 'medium' | 'high') => void;
   band: string; bandColor: string;
-  colors: ReturnType<typeof useTheme>['colors']; t: (k: string) => string;
+  colors: ReturnType<typeof useTheme>['colors']; t: TFunc;
 }) {
   return (
     <View style={styles.section}>
@@ -642,7 +649,7 @@ function MatchAlarmTab({
                     <TouchableOpacity key={m}
                       style={[styles.minuteBtn, { borderColor: colors.border }, ldLastMin === m && { backgroundColor: colors.orange, borderColor: colors.orange }]}
                       onPress={() => onChangeLdLastMin(m)}>
-                      <Text style={[styles.minuteBtnTxt, { color: ldLastMin === m ? '#fff' : colors.textMuted }]}>Last {m}'</Text>
+                      <Text style={[styles.minuteBtnTxt, { color: ldLastMin === m ? '#fff' : colors.textMuted }]}>{t('ux.lastMin', m)}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -788,7 +795,7 @@ function PlayerAlarmTab({
           style={[styles.retryBtn, { backgroundColor: colors.orange, marginTop: 8 }]}
           onPress={onRetry}
         >
-          <Text style={styles.retryBtnText}>Try Again</Text>
+          <Text style={styles.retryBtnText}>{t('active.tryAgain')}</Text>
         </TouchableOpacity>
       </View>
     );

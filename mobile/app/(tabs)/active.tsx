@@ -5,11 +5,14 @@ import messaging from '@react-native-firebase/messaging';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme, type AppColors } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
+import { useLanguage, type TFunc } from '../../context/LanguageContext';
+import { friendlyError } from '../../utils/errors';
+import { ConfirmDialog, type ConfirmRequest } from '../../components/confirm-dialog';
+import { useReduceMotion } from '../../hooks/use-reduce-motion';
+import { BatteryWarningCard } from '../../components/battery-card';
 import {
   Animated,
   InteractionManager,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -29,7 +32,7 @@ import { translateGameName, teamFullToHe } from '../../utils/teamNames';
 import { listAlarms, deleteAlarm as deleteSoccerAlarm, getFavorites as getSoccerFavorites, deleteFavTeam as deleteSoccerFavTeam } from '../../services/soccer-service';
 import { unfollowTeam } from '../../services/follow-service';
 import type { SoccerAlarm, SoccerAlarmType, SoccerFavTeam, SoccerFavPlayer } from '../../types/soccer';
-import { qLabel } from '../../utils/quarters';
+import { gapLabel } from '../../utils/quarters';
 
 const TROPHY_KEY        = 'nba_alarm_recent_hits';
 const ACTIVE_CACHE_KEY  = 'active_v1';
@@ -155,23 +158,23 @@ function soccerAlarmLabel(type: SoccerAlarmType, t: (k: string) => string): stri
   return t(SOCCER_ALARM_TYPE_KEY[type] ?? 'soccer.alarm.title');
 }
 
-function soccerAlarmDetails(alarm: SoccerAlarm, t: (k: string) => string): string[] {
+function soccerAlarmDetails(alarm: SoccerAlarm, t: TFunc): string[] {
   const cfg = alarm.config ?? {};
   const details: string[] = [];
 
   switch (alarm.alarm_type) {
     case 'drama_radar':
-      if (alarm.threshold != null) details.push(`Drama ≥ ${alarm.threshold.toFixed(1)}`);
+      if (alarm.threshold != null) details.push(t('ux.active.dramaMin', alarm.threshold.toFixed(1)));
       break;
     case 'score_gap':
-      if (alarm.threshold != null) details.push(`≤ ${alarm.threshold} ${alarm.threshold === 1 ? 'goal' : 'goals'}`);
+      if (alarm.threshold != null) details.push(t(alarm.threshold === 1 ? 'ux.active.maxGoal' : 'ux.active.maxGoals', alarm.threshold));
       if (cfg.from_minute != null) details.push(`${t('soccer.alarm.gapFrom').toLowerCase()} ${cfg.from_minute}'`);
       break;
     case 'late_drama': {
       const diff = cfg.max_diff;
       const mins = cfg.last_minutes;
       if (diff === 0 || diff === '0') details.push(t('soccer.alarm.tiedOnly'));
-      else if (diff != null) details.push(`≤ ${diff} ${Number(diff) === 1 ? 'goal' : 'goals'}`);
+      else if (diff != null) details.push(t(Number(diff) === 1 ? 'ux.active.maxGoal' : 'ux.active.maxGoals', String(diff)));
       if (mins != null) details.push(`${t('soccer.alarm.ldLastMin').toLowerCase()} ${mins}'`);
       break;
     }
@@ -196,7 +199,7 @@ function soccerAlarmDetails(alarm: SoccerAlarm, t: (k: string) => string): strin
       break;
     }
     case 'big_chance':
-      if (cfg.sensitivity) details.push(`${String(cfg.sensitivity).charAt(0).toUpperCase() + String(cfg.sensitivity).slice(1)} sensitivity`);
+      if (cfg.sensitivity) details.push(t('ux.active.sensitivity', t(`soccer.alarm.sens.${String(cfg.sensitivity)}`)));
       break;
     default:
       break;
@@ -213,6 +216,7 @@ const pillStyles = StyleSheet.create({
   pill:    { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 6 },
   pillDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
   pillText:{ fontSize: 10, fontWeight: '900' as const, letterSpacing: 1 },
+  pillTextHe: { letterSpacing: 0 },
 });
 
 const cardLiveStyle = { flexDirection: 'row' as const, alignItems: 'center' as const, backgroundColor: 'rgba(255,107,0,0.04)', borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255,107,0,0.25)', padding: 12 };
@@ -222,20 +226,26 @@ const pulsingBorderStyle = { ...StyleSheet.absoluteFillObject, borderRadius: 12,
 
 const PulsingCard = React.memo(function PulsingCard({ children, cardStyle }: { children: React.ReactNode; cardStyle: object }) {
   const pulse = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
+    // With reduced motion the bright border just stays on.
+    if (reduceMotion) { pulse.setValue(1); return; }
     // Defer animation start until after the tab-switch interaction completes
     // so it doesn't compete with the navigation gesture on the JS thread
+    let loop: Animated.CompositeAnimation | null = null;
     const handle = InteractionManager.runAfterInteractions(() => {
-      Animated.loop(
+      loop = Animated.loop(
         Animated.sequence([
           Animated.timing(pulse, { toValue: 1, duration: 1400, useNativeDriver: true }),
           Animated.timing(pulse, { toValue: 0, duration: 1400, useNativeDriver: true }),
         ]),
-      ).start();
+      );
+      loop.start();
     });
-    return () => { handle.cancel(); };
-  }, [pulse]);
+    // Stop the loop too: it used to keep running after the card was gone.
+    return () => { handle.cancel(); loop?.stop(); };
+  }, [pulse, reduceMotion]);
 
   return (
     // Base card keeps a faint static border; the bright border fades in/out
@@ -250,16 +260,17 @@ const PulsingCard = React.memo(function PulsingCard({ children, cardStyle }: { c
 // ─── Status Pills ─────────────────────────────────────────────────────────────
 
 const LivePill = React.memo(function LivePill({ label, color, bg }: { label: string; color: string; bg: string }) {
+  const { isHebrew } = useLanguage();
   return (
     <View style={[pillStyles.pill, { backgroundColor: bg }]}>
       <View style={[pillStyles.pillDot, { backgroundColor: color }]} />
-      <Text style={[pillStyles.pillText, { color }]}>{label}</Text>
+      <Text style={[pillStyles.pillText, { color }, isHebrew && pillStyles.pillTextHe]}>{label}</Text>
     </View>
   );
 });
 
 /** Format "YYYYMMDD" → e.g. "Apr 4" */
-function formatGameDate(s: string | undefined | null): string | null {
+function formatGameDate(s: string | undefined | null, t: TFunc): string | null {
   if (!s || s.length !== 8) return null;
   const year  = parseInt(s.slice(0, 4), 10);
   const month = parseInt(s.slice(4, 6), 10) - 1;
@@ -270,15 +281,15 @@ function formatGameDate(s: string | undefined | null): string | null {
   if (d.getFullYear() === today.getFullYear() &&
       d.getMonth()    === today.getMonth()    &&
       d.getDate()     === today.getDate()) return null;
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(t('ux.dateLocale'), { month: 'short', day: 'numeric' });
 }
 
 // ─── ActiveScreen ─────────────────────────────────────────────────────────────
 
 export default function ActiveScreen() {
   const { colors: C } = useTheme();
-  const styles = useMemo(() => makeStyles(C), [C]);
   const { t, isHebrew } = useLanguage();
+  const styles = useMemo(() => makeStyles(C, isHebrew), [C, isHebrew]);
   const [data, setData]           = useState<ActiveMonitors | null>(null);
   const [loading, setLoading]     = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -291,17 +302,18 @@ export default function ActiveScreen() {
   // skeleton on subsequent tab-focus refreshes (stale-while-revalidate)
   const dataLoadedRef             = useRef(false);
 
-  // Custom confirm modal (replaces system Alert for deletions)
-  const [confirmModal, setConfirmModal] = useState<{
-    visible: boolean;
-    message: string;
-    onConfirm: () => void;
-  }>({ visible: false, message: '', onConfirm: () => {} });
-
-  const showConfirm = (message: string, onConfirm: () => void) =>
-    setConfirmModal({ visible: true, message, onConfirm });
-  const hideConfirm = () =>
-    setConfirmModal(prev => ({ ...prev, visible: false }));
+  // One dialog for every delete confirm, and for the notice when a delete or
+  // a change didn't go through (it used to fail silently).
+  const [dialog, setDialog] = useState<ConfirmRequest | null>(null);
+  const showConfirm = useCallback(
+    (message: string, onConfirm: () => void, title?: string, confirmLabel?: string) =>
+      setDialog({ title: title ?? t('active.removeAlert'), message, onConfirm, confirmLabel }),
+    [t],
+  );
+  const showFailure = useCallback(
+    (e: unknown) => setDialog({ title: t('ux.err.notSaved'), message: friendlyError(e, t) }),
+    [t],
+  );
 
   const resolveToken = useCallback(async (): Promise<string | null> => {
     if (tokenRef.current) return tokenRef.current;
@@ -328,32 +340,47 @@ export default function ActiveScreen() {
     const endpoint = type === 'players'
       ? `/settings/players/${id}/pause`
       : `/settings/teams/${id}/pause`;
-    await apiPostJson(endpoint, { user_token: token, paused: next });
-    setData(prev => {
+    const applyPaused = (paused: boolean) => setData(prev => {
       if (!prev) return prev;
       if (type === 'players') {
         return {
           ...prev,
           favorite_players: {
             ...prev.favorite_players,
-            [id]: { ...prev.favorite_players[id], paused: next },
+            [id]: { ...prev.favorite_players[id], paused },
           },
         };
       }
       return {
         ...prev,
-        favorite_teams: prev.favorite_teams.map(t => t.team_id === id ? { ...t, paused: next } : t),
+        favorite_teams: prev.favorite_teams.map(t => t.team_id === id ? { ...t, paused } : t),
       };
     });
-  }, [resolveToken]);
+    // Flip it on screen at once, and flip it back if the server says no.
+    applyPaused(next);
+    try {
+      const resp = await apiPostJson(endpoint, { user_token: token, paused: next });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    } catch (e) {
+      applyPaused(currentPaused);
+      showFailure(e);
+    }
+  }, [resolveToken, showFailure]);
 
-  const removeSoccerFavTeam = useCallback(async (teamId: string) => {
-    const token = await resolveToken();
-    if (!token) return;
-    setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.filter(t => t.team_id !== teamId) } : prev);
-    await deleteSoccerFavTeam(teamId, token).catch(() => {});
-    await unfollowTeam(teamId).catch(() => {});
-  }, [resolveToken]);
+  const removeSoccerFavTeam = useCallback((teamId: string, name: string) => {
+    showConfirm(t('ux.confirm.removeFav', name), async () => {
+      const token = await resolveToken();
+      if (!token) return;
+      try {
+        await deleteSoccerFavTeam(teamId, token);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.filter(t => t.team_id !== teamId) } : prev);
+      await unfollowTeam(teamId).catch(() => {});
+    }, t('ux.confirm.removeFavTitle'), t('settings.remove'));
+  }, [resolveToken, showConfirm, showFailure, t]);
 
   // Store received FCM alarm notifications in AsyncStorage for Trophy Room
   useEffect(() => {
@@ -404,7 +431,7 @@ export default function ActiveScreen() {
     try {
       const token = await resolveToken();
       if (!token) {
-        if (!dataLoadedRef.current) setError('Push token unavailable. Please restart the app.');
+        if (!dataLoadedRef.current) setError(t('ux.err.noToken'));
         return;
       }
       const resp = await apiGet(`/active-monitors?user_token=${encodeURIComponent(token)}`);
@@ -433,12 +460,12 @@ export default function ActiveScreen() {
         .then(favs => setSoccerFavs({ teams: favs.teams, players: favs.players }))
         .catch(() => {});
     } catch (e: any) {
-      if (!dataLoadedRef.current) setError(e?.message ?? 'Failed to load. Check your connection.');
+      if (!dataLoadedRef.current) setError(friendlyError(e, t));
     } finally {
       dataLoadedRef.current = true;
       setLoading(false);
     }
-  }, [resolveToken]);
+  }, [resolveToken, t]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -453,9 +480,11 @@ export default function ActiveScreen() {
       try {
         await deleteSoccerAlarm(alarm.id, token);
         setSoccerAlarms(prev => prev.filter(a => a.id !== alarm.id));
-      } catch {}
+      } catch (e) {
+        showFailure(e);
+      }
     });
-  }, [resolveToken, t]);
+  }, [resolveToken, showConfirm, showFailure, t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -512,8 +541,11 @@ export default function ActiveScreen() {
       const token = tokenRef.current;
       const param = token ? `?user_token=${encodeURIComponent(token)}` : '';
       apiDelete(`/active-monitors/game/${alarm.game_id}${param}`)
-        .then(() => load())
-        .catch(e => console.error('Cancel game alarm error:', e));
+        .then(resp => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return load();
+        })
+        .catch(showFailure);
     });
   };
 
@@ -524,8 +556,11 @@ export default function ActiveScreen() {
       const param = token ? `?user_token=${encodeURIComponent(token)}` : '';
       // A single DELETE cancels all condition threads for this player on the server
       apiDelete(`/active-monitors/player/${first.player_id}${param}`)
-        .then(() => load())
-        .catch(e => console.error('Cancel player alarm error:', e));
+        .then(resp => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return load();
+        })
+        .catch(showFailure);
     });
   };
 
@@ -536,13 +571,13 @@ export default function ActiveScreen() {
       const path = `/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`;
       try {
         const resp = await apiDelete(path);
-        if (!resp.ok) return;
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         setData(prev => prev ? {
           ...prev,
           db_alarms: prev.db_alarms.filter(a => a.alarm_id !== alarm.alarm_id),
         } : prev);
-      } catch {
-        console.error('Delete failed — could not reach server');
+      } catch (e) {
+        showFailure(e);
       }
     });
   };
@@ -602,6 +637,8 @@ export default function ActiveScreen() {
           />
         }
       >
+        {/* Shown only while Android may hold the app back in the background. */}
+        <BatteryWarningCard />
 
         {/* ── Game Alarms ─────────────────────────────────────────────────── */}
         <View style={styles.section}>
@@ -629,7 +666,7 @@ export default function ActiveScreen() {
                     />
                     <Text style={styles.alarmGame}>{isHebrew ? translateGameName(alarm.game_name ?? '') || t('active.unknownGame') : (alarm.game_name ?? t('active.unknownGame'))}</Text>
                     <Text style={styles.alarmSub}>
-                      {alarm.notify_at_start ? `Any score · From ${qLabel(alarm.start_quarter)}` : `≤ ${alarm.threshold ?? '?'} pts · From ${qLabel(alarm.start_quarter)}`}
+                      {gapLabel(alarm.notify_at_start, alarm.threshold, alarm.start_quarter, t)}
                     </Text>
                     <Text style={styles.alarmSub}>
                       {alarm.alert_type === 'alarm' ? t('active.fullAlarm') : t('active.silentMode')}
@@ -655,15 +692,15 @@ export default function ActiveScreen() {
                   <View style={styles.alarmCardLeft}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <LivePill label={t('active.saved')} color={C.accentBlue} bg="rgba(77,140,245,0.12)" />
-                      {formatGameDate(alarm.game_date) && (
+                      {formatGameDate(alarm.game_date, t) && (
                         <View style={styles.dateBadge}>
-                          <Text style={styles.dateBadgeText}>{formatGameDate(alarm.game_date)}</Text>
+                          <Text style={styles.dateBadgeText}>{formatGameDate(alarm.game_date, t)}</Text>
                         </View>
                       )}
                     </View>
                     <Text style={styles.alarmGame}>{isHebrew ? translateGameName(alarm.target_name || '') || alarm.target_id || t('active.unknownGame') : (alarm.target_name || alarm.target_id || t('active.unknownGame'))}</Text>
                     <Text style={styles.alarmSub}>
-                      {alarm.notify_at_start ? `Any score · From ${qLabel(alarm.start_quarter ?? 4)}` : `≤ ${alarm.threshold ?? '?'} pts · From ${qLabel(alarm.start_quarter ?? 4)}`}
+                      {gapLabel(alarm.notify_at_start, alarm.threshold, alarm.start_quarter ?? 4, t)}
                     </Text>
                   </View>
                   <TouchableOpacity style={styles.cancelBtn} onPress={() => cancelDbAlarm(alarm)}>
@@ -758,9 +795,18 @@ export default function ActiveScreen() {
                     showConfirm(t('active.deletePlayer', group[0].target_name || ''), async () => {
                       const token = tokenRef.current;
                       if (!token) return;
-                      await Promise.all(group.map(alarm =>
-                        apiDelete(`/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`)
-                      ));
+                      try {
+                        const results = await Promise.all(group.map(alarm =>
+                          apiDelete(`/active-monitors/db/${alarm.alarm_id}?user_token=${encodeURIComponent(token)}`)
+                        ));
+                        const failed = results.find(r => !r.ok);
+                        if (failed) throw new Error(`HTTP ${failed.status}`);
+                      } catch (e) {
+                        // Some may have gone: reload to show what is really left.
+                        showFailure(e);
+                        load();
+                        return;
+                      }
                       setData(prev => prev ? {
                         ...prev,
                         db_alarms: prev.db_alarms.filter(a => !group.some(g => g.alarm_id === a.alarm_id)),
@@ -827,7 +873,7 @@ export default function ActiveScreen() {
               <Text style={styles.rowLabel}>{t('active.radarAlerts')}</Text>
               {radar?.enabled ? (
                 <>
-                  <Text style={styles.rowSub}>{`≤ ${radar.max_diff} pts · From ${qLabel(radar.start_quarter)}`}</Text>
+                  <Text style={styles.rowSub}>{gapLabel(false, radar.max_diff, radar.start_quarter, t)}</Text>
                   <Text style={styles.rowSub}>
                     {(radar.leagues && radar.leagues.length > 0 ? radar.leagues : ['nba'])
                       .map(l => ({ nba: 'NBA', euroleague: 'Euroleague', eurocup: 'EuroCup', bcl: 'BCL', winner_league: 'Winner' }[l] ?? l.toUpperCase()))
@@ -865,10 +911,16 @@ export default function ActiveScreen() {
                   <Text style={styles.favIcon}>🏀</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.favName, team.paused && { color: C.textMuted }]}>{isHebrew ? teamFullToHe(team.team_name) : team.team_name}</Text>
-                    <Text style={styles.rowSub}>{team.notify_at_start ? `Any score · From ${qLabel(team.start_quarter)}` : `≤ ${team.max_diff} pts · From ${qLabel(team.start_quarter)}`}</Text>
+                    <Text style={styles.rowSub}>{gapLabel(team.notify_at_start, team.max_diff, team.start_quarter, t)}</Text>
                   </View>
-                  <TouchableOpacity onPress={() => togglePauseFav('teams', team.team_id, team.paused ?? false)} style={[styles.favPauseBtn, team.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}>
-                    <Text style={[styles.favPauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? 'OFF' : 'ON'}</Text>
+                  <TouchableOpacity
+                    onPress={() => togglePauseFav('teams', team.team_id, team.paused ?? false)}
+                    style={[styles.favPauseBtn, team.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: !team.paused }}
+                    accessibilityLabel={t('ux.a11y.alertsFor', isHebrew ? teamFullToHe(team.team_name) : team.team_name)}
+                  >
+                    <Text style={[styles.favPauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? t('active.off') : t('active.on')}</Text>
                   </TouchableOpacity>
                 </View>
               ))}
@@ -879,14 +931,20 @@ export default function ActiveScreen() {
                     <Text style={[styles.favName, p.paused && { color: C.textMuted }]}>{p.name}</Text>
                     <Text style={styles.rowSub}>
                       {[
-                        p.total_pts != null && `${p.total_pts} pts`,
+                        p.total_pts != null && t('ux.active.pts', p.total_pts),
                         p.early_pts != null && p.early_pts_q != null && t('active.earlyPtsRow', p.early_pts, p.early_pts_q),
                         p.td_watch && t('active.tdWatch'),
                       ].filter(Boolean).join(' · ')}
                     </Text>
                   </View>
-                  <TouchableOpacity onPress={() => togglePauseFav('players', pid, p.paused ?? false)} style={[styles.favPauseBtn, p.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}>
-                    <Text style={[styles.favPauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? 'OFF' : 'ON'}</Text>
+                  <TouchableOpacity
+                    onPress={() => togglePauseFav('players', pid, p.paused ?? false)}
+                    style={[styles.favPauseBtn, p.paused ? styles.favPauseBtnOff : styles.favPauseBtnOn]}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: !p.paused }}
+                    accessibilityLabel={t('ux.a11y.alertsFor', p.name)}
+                  >
+                    <Text style={[styles.favPauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? t('active.off') : t('active.on')}</Text>
                   </TouchableOpacity>
                 </View>
               ))}
@@ -896,13 +954,15 @@ export default function ActiveScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.favName, team.paused && { color: C.textMuted }]}>{team.team_name ?? team.team_id}</Text>
                     <Text style={styles.rowSub}>
-                      {team.drama_threshold != null ? `Drama ≥ ${team.drama_threshold}` : 'All alerts'}
+                      {team.drama_threshold != null ? t('ux.active.dramaMin', team.drama_threshold) : t('ux.active.allAlerts')}
                     </Text>
                   </View>
                   <TouchableOpacity
-                    onPress={() => removeSoccerFavTeam(team.team_id)}
+                    onPress={() => removeSoccerFavTeam(team.team_id, team.team_name ?? team.team_id)}
                     style={styles.deleteBtn}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('ux.a11y.removeFav', team.team_name ?? team.team_id)}
                   >
                     <Ionicons name="trash-outline" size={16} color={C.red} />
                   </TouchableOpacity>
@@ -957,12 +1017,14 @@ export default function ActiveScreen() {
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>{t('active.trophy')}</Text>
             <TouchableOpacity
-              onPress={async () => {
+              disabled={trophies.length === 0}
+              hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
+              onPress={() => showConfirm(t('ux.confirm.clearTrophiesMsg'), async () => {
                 await AsyncStorage.removeItem(TROPHY_KEY);
                 setTrophies([]);
-              }}
+              }, t('ux.confirm.clearTrophies'), t('ux.confirm.clear'))}
             >
-              <Text style={{ color: C.textMuted, fontSize: 11, fontWeight: '700' }}>{t('active.clear')}</Text>
+              <Text style={{ color: C.textMuted, fontSize: 11, fontWeight: '700', opacity: trophies.length === 0 ? 0.4 : 1 }}>{t('active.clear')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -981,7 +1043,7 @@ export default function ActiveScreen() {
                   <Text style={styles.trophyTitle}>{hit.title}</Text>
                   <Text style={styles.trophyBody}>{hit.body}</Text>
                   <Text style={styles.trophyTime}>
-                    {new Date(hit.receivedAt).toLocaleDateString(undefined, {
+                    {new Date(hit.receivedAt).toLocaleDateString(t('ux.dateLocale'), {
                       month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
                     })}
                   </Text>
@@ -993,31 +1055,8 @@ export default function ActiveScreen() {
 
       </ScrollView>
 
-      {/* ── Custom Delete Confirmation Modal ───────────────────────── */}
-      <Modal
-        visible={confirmModal.visible}
-        transparent
-        animationType="fade"
-        onRequestClose={hideConfirm}
-      >
-        <View style={styles.confirmOverlay}>
-          <View style={styles.confirmBox}>
-            <Text style={styles.confirmTitle}>{t('active.removeAlert')}</Text>
-            <Text style={styles.confirmMessage}>{confirmModal.message}</Text>
-            <View style={styles.confirmButtons}>
-              <TouchableOpacity style={styles.confirmCancelBtn} onPress={hideConfirm}>
-                <Text style={styles.confirmCancelText}>{t('active.keep')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.confirmDeleteBtn}
-                onPress={() => { hideConfirm(); confirmModal.onConfirm(); }}
-              >
-                <Text style={styles.confirmDeleteText}>{t('active.delete')}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* ── Delete confirm / failure notice ───────────────────────── */}
+      <ConfirmDialog request={dialog} onDismiss={() => setDialog(null)} />
 
     </SafeAreaView>
   );
@@ -1025,7 +1064,9 @@ export default function ActiveScreen() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const makeStyles = (C: AppColors) => StyleSheet.create({
+// Letter spacing and italics suit Latin capitals; in Hebrew they pull the
+// letters apart and slant them, so Hebrew drops both.
+const makeStyles = (C: AppColors, isHebrew: boolean) => StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
 
 
@@ -1039,7 +1080,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     justifyContent: 'space-between', marginBottom: 12,
   },
   sectionTitle: {
-    fontSize: 10, fontWeight: '900', color: C.textMuted, letterSpacing: 2.5,
+    fontSize: 10, fontWeight: '900', color: C.textMuted, letterSpacing: isHebrew ? 0 : 2.5,
   },
 
   badge: {
@@ -1077,7 +1118,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 6,
   },
   pillDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
-  pillText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  pillText: { fontSize: 10, fontWeight: '900', letterSpacing: isHebrew ? 0 : 1 },
 
   alarmGame: { fontSize: 14, fontWeight: '700', color: C.textPrimary },
   alarmSub:  { fontSize: 12, color: C.textMuted, marginTop: 2 },
@@ -1123,7 +1164,7 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
   catLabel: { fontSize: 13, color: C.textPrimary, fontWeight: '600' },
 
   emptyState: { alignItems: 'center', paddingVertical: 16, gap: 8 },
-  emptyHint:  { color: C.textMuted, fontSize: 13, fontStyle: 'italic', textAlign: 'center' },
+  emptyHint:  { color: C.textMuted, fontSize: 13, fontStyle: isHebrew ? 'normal' : 'italic', textAlign: 'center' },
 
   trophyItem: {
     flexDirection: 'row', alignItems: 'flex-start',
@@ -1145,42 +1186,5 @@ const makeStyles = (C: AppColors) => StyleSheet.create({
     backgroundColor: 'rgba(255,107,0,0.1)',
     borderWidth: 1, borderColor: 'rgba(255,107,0,0.3)',
   },
-  refreshBtnText: { color: C.orange, fontWeight: '800', fontSize: 14, letterSpacing: 1 },
-
-  // ── Confirm Modal ──────────────────────────────────────────────────
-  confirmOverlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.7)',
-    alignItems: 'center', justifyContent: 'center',
-    padding: 32,
-  },
-  confirmBox: {
-    width: '100%', backgroundColor: C.card,
-    borderRadius: 20, borderWidth: 1, borderColor: C.border,
-    padding: 28, alignItems: 'center',
-  },
-  confirmTitle: {
-    fontSize: 20, fontWeight: '900', color: C.textPrimary,
-    letterSpacing: 0.5, marginBottom: 10,
-  },
-  confirmMessage: {
-    fontSize: 14, color: C.textMuted, textAlign: 'center',
-    lineHeight: 20, marginBottom: 28,
-  },
-  confirmButtons: {
-    flexDirection: 'row', gap: 12, width: '100%',
-  },
-  confirmCancelBtn: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
-    backgroundColor: C.cardAlt,
-    borderWidth: 1, borderColor: C.border,
-    alignItems: 'center',
-  },
-  confirmCancelText: { color: C.textMuted, fontWeight: '700', fontSize: 15 },
-  confirmDeleteBtn: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
-    backgroundColor: 'rgba(201,8,42,0.2)',
-    borderWidth: 1, borderColor: 'rgba(201,8,42,0.5)',
-    alignItems: 'center',
-  },
-  confirmDeleteText: { color: '#ff4d6d', fontWeight: '800', fontSize: 15 },
+  refreshBtnText: { color: C.orange, fontWeight: '800', fontSize: 14, letterSpacing: isHebrew ? 0 : 1 },
 });

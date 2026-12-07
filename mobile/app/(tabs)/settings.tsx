@@ -4,12 +4,16 @@ import messaging from '@react-native-firebase/messaging';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ALARM_SOUND_KEY } from '../../constants/storage-keys';
 import notifee, { AndroidImportance } from '@notifee/react-native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme, type AppColors } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { friendlyError } from '../../utils/errors';
 import {
+  AppState,
   Clipboard,
   Linking,
+  Modal,
   NativeModules,
   ScrollView,
   StyleSheet,
@@ -23,16 +27,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { signal } from '../../utils/telemetry';
 import { WelcomeGuide } from '../../components/welcome-guide';
 import { HamburgerButton } from '../../components/drawer-menu';
+import { BatteryWarningCard } from '../../components/battery-card';
 
 // ─── Sound definitions ────────────────────────────────────────────────────────
 
 const ALARM_SOUNDS = [
-  { id: 'classic_alarm', label: 'Classic Alarm' },
-  { id: 'musical1',      label: 'Musical 1'     },
-  { id: 'musical2',      label: 'Musical 2'     },
-  { id: 'buzzer',        label: 'Buzzer'         },
-  { id: 'dreamscape',    label: 'Dreamscape'     },
-  { id: 'morningjoy',    label: 'Morning Joy'    },
+  { id: 'classic_alarm', labelKey: 'ux.sound.classic'    },
+  { id: 'musical1',      labelKey: 'ux.sound.musical1'   },
+  { id: 'musical2',      labelKey: 'ux.sound.musical2'   },
+  { id: 'buzzer',        labelKey: 'ux.sound.buzzer'     },
+  { id: 'dreamscape',    labelKey: 'ux.sound.dreamscape' },
+  { id: 'morningjoy',    labelKey: 'ux.sound.morningjoy' },
 ] as const;
 
 
@@ -41,7 +46,7 @@ const ALARM_SOUNDS = [
 export default function SettingsScreen() {
   const { colors: C, mode: themeMode, toggleTheme, noSpoiler, toggleNoSpoiler } = useTheme();
   const { t, lang, toggleLanguage } = useLanguage();
-  const styles = useMemo(() => makeStyles(C), [C]);
+  const styles = useMemo(() => makeStyles(C, lang === 'he'), [C, lang]);
 
   const [userToken, setUserToken]           = useState('');
   const [guideVisible, setGuideVisible]         = useState(false);
@@ -54,6 +59,7 @@ export default function SettingsScreen() {
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   const showInfo = (title: string, message: string) => setInfoModal({ visible: true, title, message });
+  const hideInfo = () => setInfoModal(prev => ({ ...prev, visible: false }));
 
   const flashSaved = useCallback((id: string) => {
     setSavedId(id);
@@ -74,6 +80,23 @@ export default function SettingsScreen() {
     });
   }, []);
 
+  // A preview loops on the alarm stream, so stop it when the user leaves this
+  // screen or the app. Only a preview started here is stopped: the ref is
+  // empty otherwise, so this never touches a real alarm.
+  const previewingRef = useRef<string | null>(null);
+  useEffect(() => { previewingRef.current = previewingSound; }, [previewingSound]);
+  const stopPreview = useCallback(() => {
+    if (!previewingRef.current) return;
+    previewingRef.current = null;
+    try { NativeModules.AlarmChannel?.stopAlarmSound(); } catch {}
+    setPreviewingSound(null);
+  }, []);
+  useFocusEffect(useCallback(() => stopPreview, [stopPreview]));
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'background') stopPreview(); });
+    return () => sub.remove();
+  }, [stopPreview]);
+
   const handlePreview = (id: string) => {
     try {
       if (previewingSound === id) {
@@ -85,10 +108,8 @@ export default function SettingsScreen() {
         setPreviewingSound(id);
       }
       setPendingSound(id);
-    } catch (e: any) {
-      const msg = e?.message ?? String(e);
-      console.error('AlarmChannel error:', msg);
-      setPreviewError(msg);
+    } catch (e: unknown) {
+      setPreviewError(friendlyError(e, t));
       setPendingSound(id);
     }
   };
@@ -124,6 +145,9 @@ export default function SettingsScreen() {
         contentContainerStyle={{ paddingBottom: 48 }}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Shown only while Android may hold the app back in the background. */}
+        <BatteryWarningCard />
+
         {/* ── Appearance ────────────────────────────────────────────── */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{t('settings.appearance')}</Text>
@@ -215,7 +239,7 @@ export default function SettingsScreen() {
                 color={pendingSound === s.id ? C.orange : C.textMuted}
               />
               <Text style={[styles.soundLabel, pendingSound === s.id && styles.soundLabelSelected]}>
-                {s.label}
+                {t(s.labelKey)}
               </Text>
               {savedSound === s.id && (
                 <Ionicons name="checkmark-circle" size={20} color={C.liveGreen} />
@@ -224,8 +248,8 @@ export default function SettingsScreen() {
           ))}
 
           {previewError && (
-            <Text style={{ color: '#FF6B00', fontSize: 11, marginBottom: 8, fontFamily: 'monospace' }}>
-              ⚠️ {previewError}
+            <Text style={{ color: '#FF6B00', fontSize: 12, marginBottom: 8 }}>
+              {previewError}
             </Text>
           )}
           <TouchableOpacity
@@ -255,10 +279,10 @@ export default function SettingsScreen() {
           style={styles.privacyBtn}
           onPress={() => Linking.openURL('https://clutchalarm.com/privacy')}
         >
-          <Text style={styles.privacyBtnText}>Privacy Policy</Text>
+          <Text style={styles.privacyBtnText}>{t('ux.settings.privacy')}</Text>
         </TouchableOpacity>
 
-        <Text style={styles.contactTitle}>Contact Us</Text>
+        <Text style={styles.contactTitle}>{t('ux.settings.contact')}</Text>
         <View style={styles.contactRow}>
           <TouchableOpacity
             style={styles.contactIcon}
@@ -297,27 +321,32 @@ export default function SettingsScreen() {
       />
 
       {/* ── Info Modal ───────────────────────────────────────────── */}
-      {infoModal.visible && (
-        <View style={styles.infoOverlay} pointerEvents="box-none">
+      {/* A real Modal, so Android Back closes it */}
+      <Modal
+        visible={infoModal.visible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={hideInfo}
+      >
+        <View style={styles.infoOverlay}>
           <View style={styles.infoBox}>
             <Text style={styles.infoTitle}>{infoModal.title}</Text>
             <Text style={styles.infoMessage}>{infoModal.message}</Text>
-            <TouchableOpacity
-              style={styles.infoOkBtn}
-              onPress={() => setInfoModal(prev => ({ ...prev, visible: false }))}
-            >
-              <Text style={styles.infoOkText}>OK</Text>
+            <TouchableOpacity style={styles.infoOkBtn} onPress={hideInfo}>
+              <Text style={styles.infoOkText}>{t('ux.ok')}</Text>
             </TouchableOpacity>
           </View>
         </View>
-      )}
+      </Modal>
     </SafeAreaView>
   );
 }
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
 
-function makeStyles(C: AppColors) {
+// Hebrew drops the letter spacing that suits Latin capitals.
+function makeStyles(C: AppColors, isHebrew: boolean) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: C.bg },
     header: {
@@ -335,7 +364,7 @@ function makeStyles(C: AppColors) {
     },
     sectionTitle: {
       fontSize: 11, fontWeight: '800', color: C.textMuted,
-      letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 12,
+      letterSpacing: isHebrew ? 0 : 1.2, textTransform: 'uppercase', marginBottom: 12,
     },
     sectionDesc: {
       fontSize: 13, color: C.textMuted, marginBottom: 12, lineHeight: 18,
@@ -406,7 +435,7 @@ function makeStyles(C: AppColors) {
       color: C.textMuted, fontSize: 12, textDecorationLine: 'underline',
     },
     contactTitle: {
-      color: C.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 10, fontWeight: '600', letterSpacing: 1,
+      color: C.textMuted, fontSize: 12, textAlign: 'center', marginBottom: 10, fontWeight: '600', letterSpacing: isHebrew ? 0 : 1,
     },
     contactRow: {
       flexDirection: 'row', justifyContent: 'center', gap: 24, marginBottom: 8,
@@ -423,7 +452,7 @@ function makeStyles(C: AppColors) {
     },
 
     // Info modal
-    infoOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 32 },
+    infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 32 },
     infoBox:     { width: '100%', backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.border, padding: 28, alignItems: 'center' },
     infoTitle:   { fontSize: 20, fontWeight: '900', color: C.textPrimary, letterSpacing: 0.5, marginBottom: 10 },
     infoMessage: { fontSize: 14, color: C.textMuted, textAlign: 'center', lineHeight: 20, marginBottom: 28 },

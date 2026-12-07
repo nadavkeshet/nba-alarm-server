@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import {
   Animated,
+  BackHandler,
   Dimensions,
   Modal,
   Text,
@@ -20,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { Tap } from './tap';
 import { BorderWidth, FontSize, FontWeight, Spacing } from '../constants/tokens';
 
 const DRAWER_WIDTH = 280;
@@ -94,6 +96,10 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
   const translateX = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const opacity    = useRef(new Animated.Value(0)).current;
 
+  // Stay mounted while the close animation plays; unmount when it ends.
+  const [mounted, setMounted] = useState(false);
+  if (isOpen && !mounted) setMounted(true);
+
   useEffect(() => {
     if (isOpen) {
       Animated.parallel([
@@ -121,11 +127,24 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
           duration: 200,
           useNativeDriver: true,
         }),
-      ]).start();
+      ]).start(({ finished }) => {
+        // Not finished means it was reopened mid-close: keep it mounted.
+        if (finished) setMounted(false);
+      });
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  // Android Back closes the drawer instead of leaving the screen or the app.
+  useEffect(() => {
+    if (!isOpen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [isOpen, onClose]);
+
+  if (!isOpen && !mounted) return null;
 
   const ITEMS: Array<{ icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }> = [
     { icon: 'home-outline',          label: t('drawer.home'),          onPress: onNavigateFeed  },
@@ -134,7 +153,8 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
   ];
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    // While closing, touches go through to the screen underneath.
+    <View style={StyleSheet.absoluteFill} pointerEvents={isOpen ? 'box-none' : 'none'}>
       {/* Scrim */}
       <TouchableWithoutFeedback onPress={onClose}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity }]} />
@@ -160,10 +180,10 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
 
           {/* Menu items */}
           {ITEMS.map(item => (
-            <TouchableOpacity key={item.label} style={styles.menuItem} onPress={item.onPress} activeOpacity={0.7}>
+            <Tap key={item.label} style={styles.menuItem} onPress={item.onPress}>
               <Ionicons name={item.icon} size={22} color={colors.textMuted} />
               <Text style={[styles.menuLabel, { color: colors.textPrimary }]}>{item.label}</Text>
-            </TouchableOpacity>
+            </Tap>
           ))}
         </View>
       </Animated.View>
@@ -176,8 +196,15 @@ function DrawerOverlay({ isOpen, onClose, onOpenSettings, onOpenFavorites, onNav
 export function HamburgerButton() {
   const { open } = useDrawer();
   const { colors } = useTheme();
+  const { t } = useLanguage();
   return (
-    <TouchableOpacity onPress={open} style={styles.hamburger} hitSlop={8}>
+    <TouchableOpacity
+      onPress={open}
+      style={styles.hamburger}
+      hitSlop={12}
+      accessibilityRole="button"
+      accessibilityLabel={t('ux.a11y.menu')}
+    >
       <Ionicons name="menu-outline" size={24} color={colors.textPrimary} />
     </TouchableOpacity>
   );

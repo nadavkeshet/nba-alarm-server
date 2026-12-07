@@ -6,6 +6,7 @@ import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-k
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { friendlyError } from '../../utils/errors';
 import {
   ActivityIndicator,
   FlatList,
@@ -63,10 +64,12 @@ import type {
   HistoricalCats,
   IoniconName,
 } from '../../components/favorites/types';
-import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SoccerTeamLogo } from '../../components/favorites/parts';
+import { BballTeamLogo, FavPillButton, LeagueBadge, QRow, SliderField, SoccerTeamLogo } from '../../components/favorites/parts';
 import { SoccerCriteriaEditor } from '../../components/favorites/SoccerCriteriaEditor';
 import { makeStyles } from '../../components/favorites/styles';
-import { qLabel } from '../../utils/quarters';
+import { SkeletonAlarmCard } from '../../components/skeleton-card';
+import { qFromLabel, qName } from '../../utils/quarters';
+import { ConfirmDialog, type ConfirmRequest } from '../../components/confirm-dialog';
 
 const SETTINGS_CACHE_KEY = 'fav_settings_cache_v1';
 
@@ -75,7 +78,7 @@ const SETTINGS_CACHE_KEY = 'fav_settings_cache_v1';
 export default function FavoritesScreen() {
   const { colors: C } = useTheme();
   const { t, isHebrew } = useLanguage();
-  const styles = useMemo(() => makeStyles(C), [C]);
+  const styles = useMemo(() => makeStyles(C, isHebrew), [C, isHebrew]);
   const insets = useSafeAreaInsets();
   const [userToken, setUserToken]       = useState('');
   const [tokenLoaded, setTokenLoaded]   = useState(false);
@@ -92,10 +95,17 @@ export default function FavoritesScreen() {
   const [soccerTeamEdits, setSoccerTeamEdits] = useState<Record<string, {
     config: SoccerFollowConfig; alert_type: 'alarm' | 'silent'; paused: boolean; notify_at_kickoff: boolean;
   }>>({});
-  const [infoModal, setInfoModal] = useState<{ visible: boolean; title: string; message: string }>({ visible: false, title: '', message: '' });
-
-  const showInfo = (title: string, message: string) => setInfoModal({ visible: true, title, message });
-  const hideInfo = () => setInfoModal(prev => ({ ...prev, visible: false }));
+  // One dialog for notices, for failures (a remove or a pause used to fail
+  // silently) and for the confirm before removing a favorite.
+  const [dialog, setDialog] = useState<ConfirmRequest | null>(null);
+  const showInfo = (title: string, message: string) => setDialog({ title, message });
+  const showFailure = (e: unknown) => setDialog({ title: t('ux.err.notSaved'), message: friendlyError(e, t) });
+  const confirmRemove = (name: string, onConfirm: () => void) => setDialog({
+    title: t('ux.confirm.removeFavTitle'),
+    message: t('ux.confirm.removeFav', name),
+    confirmLabel: t('settings.remove'),
+    onConfirm,
+  });
 
   const [allTeams, setAllTeams] = useState<CachedTeam[]>([]);
   const [bbLogoMap, setBbLogoMap] = useState<Record<string, string>>({});
@@ -451,16 +461,17 @@ export default function FavoritesScreen() {
   };
 
   // ── Team CRUD ─────────────────────────────────────────────────────────
-  const saveTeam = async (payload: FavTeam) => {
-    if (!requireToken()) return;
+  /** Saves a favorite team; true when the server took it. */
+  const saveTeam = async (payload: FavTeam): Promise<boolean> => {
+    if (!requireToken()) return false;
     setSaving(true);
     try {
       const resp = await apiPostJson('/settings/teams', { ...payload, user_token: userToken });
       if (!resp.ok) {
         const msg = await resp.text().catch(() => '');
-        showInfo('Save failed', msg || `Server error ${resp.status}`);
+        showInfo(t('ux.err.title'), friendlyError(`HTTP ${resp.status} ${msg}`, t));
         setSaving(false);
-        return;
+        return false;
       }
       setSettings(s => s ? {
         ...s,
@@ -470,36 +481,59 @@ export default function FavoritesScreen() {
         ...prev,
         [payload.team_id]: { max_diff: payload.max_diff, start_quarter: String(payload.start_quarter), alert_type: payload.alert_type, broadcast_only: payload.broadcast_only ?? false, notify_at_start: payload.notify_at_start ?? false },
       }));
-    } catch (e: any) {
-      showInfo('Save failed', e?.message ?? 'Could not reach server');
+      return true;
+    } catch (e: unknown) {
+      showInfo(t('ux.err.title'), friendlyError(e, t));
+      return false;
     } finally { setSaving(false); }
   };
 
-  const removeTeam = async (team_id: string) => {
+  const removeTeam = (team_id: string, name: string) => {
     if (!requireToken()) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const q = `?user_token=${encodeURIComponent(userToken)}`;
-    await apiDelete(`/settings/teams/${team_id}${q}`);
-    signal('Favorite.Team.Removed');
-    setSettings(s => s ? { ...s, FavoriteTeams: s.FavoriteTeams.filter(ft => ft.team_id !== team_id) } : s);
-    setTeamEdits(prev => { const n = { ...prev }; delete n[team_id]; return n; });
+    confirmRemove(name, async () => {
+      const q = `?user_token=${encodeURIComponent(userToken)}`;
+      try {
+        const resp = await apiDelete(`/settings/teams/${team_id}${q}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      signal('Favorite.Team.Removed');
+      setSettings(s => s ? { ...s, FavoriteTeams: s.FavoriteTeams.filter(ft => ft.team_id !== team_id) } : s);
+      setTeamEdits(prev => { const n = { ...prev }; delete n[team_id]; return n; });
+    });
   };
 
   const togglePauseTeam = async (team_id: string, currentPaused: boolean) => {
     if (!requireToken()) return;
     const next = !currentPaused;
-    await apiPostJson(`/settings/teams/${team_id}/pause`, { user_token: userToken, paused: next });
-    signal('Favorites.Paused', { value: String(next) });
-    setSettings(s => s ? {
+    const applyPaused = (paused: boolean) => setSettings(s => s ? {
       ...s,
-      FavoriteTeams: s.FavoriteTeams.map(ft => ft.team_id === team_id ? { ...ft, paused: next } : ft),
+      FavoriteTeams: s.FavoriteTeams.map(ft => ft.team_id === team_id ? { ...ft, paused } : ft),
     } : s);
+    // Flip it on screen at once, and flip it back if the server says no.
+    applyPaused(next);
+    try {
+      const resp = await apiPostJson(`/settings/teams/${team_id}/pause`, { user_token: userToken, paused: next });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      signal('Favorites.Paused', { value: String(next) });
+    } catch (e) {
+      applyPaused(currentPaused);
+      showFailure(e);
+    }
   };
 
   const pauseAllFavorites = async (paused: boolean) => {
     if (!requireToken()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    await apiPostJson('/settings/favorites/pause-all', { user_token: userToken, paused });
+    try {
+      const resp = await apiPostJson('/settings/favorites/pause-all', { user_token: userToken, paused });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    } catch (e) {
+      showFailure(e);
+      return;
+    }
     setSettings(s => s ? {
       ...s,
       FavoriteTeams:   s.FavoriteTeams.map(ft => ({ ...ft, paused })),
@@ -510,15 +544,22 @@ export default function FavoritesScreen() {
   const togglePausePlayer = async (player_id: string, currentPaused: boolean) => {
     if (!requireToken()) return;
     const next = !currentPaused;
-    await apiPostJson(`/settings/players/${player_id}/pause`, { user_token: userToken, paused: next });
-    signal('Favorites.Paused', { value: String(next) });
-    setSettings(s => s ? {
+    const applyPaused = (paused: boolean) => setSettings(s => s ? {
       ...s,
       FavoritePlayers: {
         ...s.FavoritePlayers,
-        [player_id]: { ...s.FavoritePlayers[player_id], paused: next },
+        [player_id]: { ...s.FavoritePlayers[player_id], paused },
       },
     } : s);
+    applyPaused(next);
+    try {
+      const resp = await apiPostJson(`/settings/players/${player_id}/pause`, { user_token: userToken, paused: next });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      signal('Favorites.Paused', { value: String(next) });
+    } catch (e) {
+      applyPaused(currentPaused);
+      showFailure(e);
+    }
   };
 
   const confirmAddTeam = async () => {
@@ -539,9 +580,8 @@ export default function FavoritesScreen() {
   };
 
   const updateExistingTeam = async (team: FavTeam) => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const edit = teamEdits[team.team_id] ?? { max_diff: team.max_diff, start_quarter: String(team.start_quarter), alert_type: team.alert_type, broadcast_only: team.broadcast_only ?? false, notify_at_start: team.notify_at_start ?? false };
-    await saveTeam({
+    const ok = await saveTeam({
       ...team,
       max_diff:        edit.max_diff || 5,
       start_quarter:   parseInt(edit.start_quarter, 10) || 4,
@@ -549,6 +589,9 @@ export default function FavoritesScreen() {
       broadcast_only:  edit.broadcast_only,
       notify_at_start: edit.notify_at_start,
     });
+    if (!ok) return;
+    // The buzz and "Saved" only once the server took it (they came first).
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     flashSaved(team.team_id);
   };
 
@@ -578,7 +621,7 @@ export default function FavoritesScreen() {
       const resp = await apiPostJson('/settings/players', payload);
       if (!resp.ok) {
         const msg = await resp.text().catch(() => '');
-        showInfo('Save failed', msg || `Server error ${resp.status}`);
+        showInfo(t('ux.err.title'), friendlyError(`HTTP ${resp.status} ${msg}`, t));
         setSaving(false);
         return;
       }
@@ -587,7 +630,7 @@ export default function FavoritesScreen() {
       if (verifyResp.ok) {
         const verified = await verifyResp.json();
         if (!verified.FavoritePlayers?.[pickedPlayer.id]) {
-          showInfo(t('settings.notReady'), 'Save failed — server error. Try again in a moment.');
+          showInfo(t('ux.err.title'), t('ux.err.generic'));
           setSaving(false);
           return;
         }
@@ -622,14 +665,13 @@ export default function FavoritesScreen() {
       }));
       signal('Favorite.Player.Added', { mode: newPlayerAlertType, totalPts: String(payload.total_pts ?? 0), earlyPts: String(payload.early_pts ?? 0), tripleDbl: String(payload.td_watch) });
       closePlayerModal();
-    } catch (e: any) {
-      showInfo('Save failed', e?.message ?? 'Could not reach server');
+    } catch (e: unknown) {
+      showInfo(t('ux.err.title'), friendlyError(e, t));
     } finally { setSaving(false); }
   };
 
   const savePlayerSettings = async (player_id: string, name: string, alert_type: string) => {
     if (!requireToken()) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const edit = playerEdits[player_id];
     if (!edit) return;
     const payload = {
@@ -646,7 +688,11 @@ export default function FavoritesScreen() {
     };
     setSaving(true);
     try {
-      await apiPostJson('/settings/players', payload);
+      const resp = await apiPostJson('/settings/players', payload);
+      if (!resp.ok) {
+        showInfo(t('ux.err.title'), friendlyError(`HTTP ${resp.status}`, t));
+        return;
+      }
       setSettings(s => s ? {
         ...s,
         FavoritePlayers: {
@@ -662,36 +708,47 @@ export default function FavoritesScreen() {
           },
         },
       } : s);
+      // Saved: the card now shows the server's values, with nothing pending.
+      setPlayerEdits(prev => { const n = { ...prev }; delete n[player_id]; return n; });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       flashSaved(player_id);
+    } catch (e: unknown) {
+      showInfo(t('ux.err.title'), friendlyError(e, t));
     } finally { setSaving(false); }
   };
 
-  const removePlayer = async (player_id: string) => {
+  const removePlayer = (player_id: string, name: string) => {
     if (!requireToken()) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    // Update UI immediately (optimistic), then confirm with server
-    setSettings(s => {
-      if (!s) return s;
-      const next = { ...s.FavoritePlayers };
-      delete next[player_id];
-      const updated = { ...s, FavoritePlayers: next };
-      // Keep AsyncStorage cache in sync so cold-start doesn't show deleted player
-      AsyncStorage.getItem(SETTINGS_CACHE_KEY).then(raw => {
-        if (!raw) return;
-        try {
-          const cached = JSON.parse(raw);
-          if (cached?.settings?.FavoritePlayers) {
-            delete cached.settings.FavoritePlayers[player_id];
-            AsyncStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(cached)).catch(() => {});
-          }
-        } catch {}
-      }).catch(() => {});
-      return updated;
+    confirmRemove(name, async () => {
+      const q = `?user_token=${encodeURIComponent(userToken)}`;
+      try {
+        const resp = await apiDelete(`/settings/players/${player_id}${q}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      setSettings(s => {
+        if (!s) return s;
+        const next = { ...s.FavoritePlayers };
+        delete next[player_id];
+        const updated = { ...s, FavoritePlayers: next };
+        // Keep AsyncStorage cache in sync so cold-start doesn't show deleted player
+        AsyncStorage.getItem(SETTINGS_CACHE_KEY).then(raw => {
+          if (!raw) return;
+          try {
+            const cached = JSON.parse(raw);
+            if (cached?.settings?.FavoritePlayers) {
+              delete cached.settings.FavoritePlayers[player_id];
+              AsyncStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(cached)).catch(() => {});
+            }
+          } catch {}
+        }).catch(() => {});
+        return updated;
+      });
+      setPlayerEdits(prev => { const n = { ...prev }; delete n[player_id]; return n; });
+      signal('Favorite.Player.Removed');
     });
-    setPlayerEdits(prev => { const n = { ...prev }; delete n[player_id]; return n; });
-    signal('Favorite.Player.Removed');
-    const q = `?user_token=${encodeURIComponent(userToken)}`;
-    apiDelete(`/settings/players/${player_id}${q}`).catch(() => {});
   };
 
   // ── Soccer team CRUD ──────────────────────────────────────────
@@ -723,13 +780,19 @@ export default function FavoritesScreen() {
     } finally { setSaving(false); }
   };
 
-  const removeSoccerTeam = async (teamId: string) => {
+  const removeSoccerTeam = (teamId: string, name: string) => {
     if (!userToken) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    await deleteSoccerFavTeam(teamId, userToken).catch(() => {});
-    unfollowTeam(teamId).catch(() => {});
-    setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.filter(t => t.team_id !== teamId) } : prev);
-    setSoccerTeamEdits(prev => { const n = { ...prev }; delete n[teamId]; return n; });
+    confirmRemove(name, async () => {
+      try {
+        await deleteSoccerFavTeam(teamId, userToken);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      unfollowTeam(teamId).catch(() => {});
+      setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.filter(t => t.team_id !== teamId) } : prev);
+      setSoccerTeamEdits(prev => { const n = { ...prev }; delete n[teamId]; return n; });
+    });
   };
 
   const togglePauseSoccerTeam = async (teamId: string) => {
@@ -740,16 +803,28 @@ export default function FavoritesScreen() {
     setSoccerTeamEdits(prev => ({ ...prev, [teamId]: { ...edit, paused: next } }));
     const team = soccerFavs?.teams.find(t => t.team_id === teamId);
     if (team) {
-      await upsertFavTeam({ ...team, paused: next, user_token: userToken }).catch(() => {});
+      try {
+        await upsertFavTeam({ ...team, paused: next, user_token: userToken });
+      } catch (e) {
+        setSoccerTeamEdits(prev => ({ ...prev, [teamId]: edit }));
+        showFailure(e);
+        return;
+      }
     }
     setSoccerFavs(prev => prev ? { ...prev, teams: prev.teams.map(t => t.team_id === teamId ? { ...t, paused: next } : t) } : prev);
   };
 
-  const removeSoccerPlayer = async (playerId: string) => {
+  const removeSoccerPlayer = (playerId: string, name: string) => {
     if (!userToken) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    await deleteSoccerFavPlayer(playerId, userToken).catch(() => {});
-    setSoccerFavs(prev => prev ? { ...prev, players: prev.players.filter(p => p.player_id !== playerId) } : prev);
+    confirmRemove(name, async () => {
+      try {
+        await deleteSoccerFavPlayer(playerId, userToken);
+      } catch (e) {
+        showFailure(e);
+        return;
+      }
+      setSoccerFavs(prev => prev ? { ...prev, players: prev.players.filter(p => p.player_id !== playerId) } : prev);
+    });
   };
 
   // ── Soccer team add modal ─────────────────────────────────────────────
@@ -901,9 +976,18 @@ export default function FavoritesScreen() {
   const allPaused = hasFavs && allFavs.every(f => f.paused);
 
   if (loading) {
+    // The same header as below, with placeholder rows under it, so the screen
+    // doesn't open on a bare spinner and then jump.
     return (
-      <SafeAreaView style={styles.container}>
-        <ActivityIndicator size="large" color={C.accentBlue} style={{ flex: 1 }} />
+      <SafeAreaView style={[styles.container, { backgroundColor: C.bg }]}>
+        <View style={[styles.header, { borderBottomColor: C.border }]}>
+          <HamburgerButton />
+          <Text style={[styles.headerTitle, { color: C.textPrimary }]}>{t('fav.title')}</Text>
+          <View style={{ width: 44 }} />
+        </View>
+        <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+          {[0, 1, 2, 3].map(i => <SkeletonAlarmCard key={i} />)}
+        </View>
       </SafeAreaView>
     );
   }
@@ -982,15 +1066,27 @@ export default function FavoritesScreen() {
             ) : (
               settings!.FavoriteTeams.map(team => {
                 const edit = teamEdits[team.team_id] ?? { max_diff: team.max_diff, start_quarter: String(team.start_quarter), alert_type: team.alert_type, broadcast_only: team.broadcast_only ?? false, notify_at_start: team.notify_at_start ?? false };
+                // Changed here but not saved yet: the Update button lights up.
+                const dirty = edit.max_diff !== team.max_diff
+                  || edit.start_quarter !== String(team.start_quarter)
+                  || edit.alert_type !== team.alert_type
+                  || edit.broadcast_only !== (team.broadcast_only ?? false)
+                  || edit.notify_at_start !== (team.notify_at_start ?? false);
                 return (
                   <View key={team.team_id} style={styles.favCard}>
                     <View style={styles.favCardHeader}>
                       <BballTeamLogo team={allTeams.find(t => t.id === team.team_id)} logoMap={bbLogoMap} size={36} />
                       <Text style={styles.favName}>{isHebrew ? teamFullToHe(team.team_name) : team.team_name}</Text>
-                      <TouchableOpacity onPress={() => togglePauseTeam(team.team_id, team.paused ?? false)} style={[styles.pauseBtn, team.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
-                        <Text style={[styles.pauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? 'OFF' : 'ON'}</Text>
+                      <TouchableOpacity
+                        onPress={() => togglePauseTeam(team.team_id, team.paused ?? false)}
+                        style={[styles.pauseBtn, team.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: !team.paused }}
+                        accessibilityLabel={t('ux.a11y.alertsFor', isHebrew ? teamFullToHe(team.team_name) : team.team_name)}
+                      >
+                        <Text style={[styles.pauseBtnText, { color: team.paused ? C.textMuted : C.liveGreen }]}>{team.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => removeTeam(team.team_id)} style={styles.removeBtn}>
+                      <TouchableOpacity onPress={() => removeTeam(team.team_id, isHebrew ? teamFullToHe(team.team_name) : team.team_name)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
                       </TouchableOpacity>
                     </View>
@@ -1008,16 +1104,11 @@ export default function FavoritesScreen() {
 
                     {!edit.notify_at_start && (
                       <>
-                        <View style={styles.sliderRow}>
-                          <Text style={styles.inputLabel}>{t('settings.maxDiff')}</Text>
-                          <Text style={styles.sliderValue}>{edit.max_diff}</Text>
-                        </View>
-                        <Slider
-                          style={styles.slider}
-                          minimumValue={1} maximumValue={25} step={1}
+                        <SliderField
+                          label={t('settings.maxDiff')} min={1} max={25}
                           value={edit.max_diff}
-                          onValueChange={v => setTeamEdits(prev => ({ ...prev, [team.team_id]: { ...edit, max_diff: v } }))}
-                          minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
+                          onChange={v => setTeamEdits(prev => ({ ...prev, [team.team_id]: { ...edit, max_diff: v } }))}
+                          styles={styles}
                         />
                       </>
                     )}
@@ -1044,9 +1135,9 @@ export default function FavoritesScreen() {
                       </View>
                     </View>
 
-                    <TouchableOpacity style={styles.updateBtn} onPress={() => updateExistingTeam(team)} disabled={saving}>
-                      <Text style={[styles.updateBtnText, savedId === team.team_id && styles.savedBtnText]}>
-                        {savedId === team.team_id ? t('settings.saved') : t('settings.update')}
+                    <TouchableOpacity style={[styles.updateBtn, dirty && styles.updateBtnDirty]} onPress={() => updateExistingTeam(team)} disabled={saving}>
+                      <Text style={[styles.updateBtnText, dirty && styles.updateBtnTextDirty, savedId === team.team_id && styles.savedBtnText]}>
+                        {savedId === team.team_id ? t('settings.saved') : dirty ? t('ux.fav.saveChanges') : t('settings.update')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1073,7 +1164,7 @@ export default function FavoritesScreen() {
               <Text style={styles.emptyHint}>{t('settings.noFavPlayers')}</Text>
             ) : (
               Object.entries(settings!.FavoritePlayers).map(([pid, p]) => {
-                const edit = playerEdits[pid] ?? {
+                const saved = {
                   totalPtsEnabled: p.total_pts     != null,
                   total_pts:       p.total_pts     ?? 40,
                   hotStartEnabled: p.early_pts != null && p.early_pts_q != null,
@@ -1083,6 +1174,9 @@ export default function FavoritesScreen() {
                   alert_type:      p.alert_type ?? 'silent',
                   broadcast_only:  p.broadcast_only ?? false,
                 };
+                const edit = playerEdits[pid] ?? saved;
+                // Changed here but not saved yet: the Update button lights up.
+                const dirty = playerEdits[pid] != null && JSON.stringify(edit) !== JSON.stringify(saved);
                 const setEdit = (patch: Partial<typeof edit>) =>
                   setPlayerEdits(prev => ({ ...prev, [pid]: { ...edit, ...patch } }));
 
@@ -1090,10 +1184,16 @@ export default function FavoritesScreen() {
                   <View key={pid} style={styles.favCard}>
                     <View style={styles.favCardHeader}>
                       <Text style={styles.favName}>{p.name}</Text>
-                      <TouchableOpacity onPress={() => togglePausePlayer(pid, p.paused ?? false)} style={[styles.pauseBtn, p.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
-                        <Text style={[styles.pauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? 'OFF' : 'ON'}</Text>
+                      <TouchableOpacity
+                        onPress={() => togglePausePlayer(pid, p.paused ?? false)}
+                        style={[styles.pauseBtn, p.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: !p.paused }}
+                        accessibilityLabel={t('ux.a11y.alertsFor', p.name)}
+                      >
+                        <Text style={[styles.pauseBtnText, { color: p.paused ? C.textMuted : C.liveGreen }]}>{p.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => removePlayer(pid)} style={styles.removeBtn}>
+                      <TouchableOpacity onPress={() => removePlayer(pid, p.name)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
                       </TouchableOpacity>
                     </View>
@@ -1105,11 +1205,7 @@ export default function FavoritesScreen() {
                       </View>
                       {edit.totalPtsEnabled && (
                         <>
-                          <View style={[styles.sliderRow, { marginTop: 10 }]}>
-                            <Text style={styles.inputLabel}>{t('settings.ptsThreshold')}</Text>
-                            <Text style={styles.sliderValue}>{edit.total_pts}</Text>
-                          </View>
-                          <Slider style={styles.slider} minimumValue={1} maximumValue={80} step={1} value={edit.total_pts} onValueChange={v => setEdit({ total_pts: v })} minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange} />
+                          <SliderField label={t('settings.ptsThreshold')} min={1} max={80} value={edit.total_pts} onChange={v => setEdit({ total_pts: v })} styles={styles} rowStyle={{ marginTop: 10 }} />
                         </>
                       )}
                     </View>
@@ -1121,11 +1217,7 @@ export default function FavoritesScreen() {
                       </View>
                       {edit.hotStartEnabled && (
                         <>
-                          <View style={[styles.sliderRow, { marginTop: 10 }]}>
-                            <Text style={styles.inputLabel}>{t('settings.ptsThreshold')}</Text>
-                            <Text style={styles.sliderValue}>{edit.early_pts}</Text>
-                          </View>
-                          <Slider style={styles.slider} minimumValue={1} maximumValue={80} step={1} value={edit.early_pts} onValueChange={v => setEdit({ early_pts: v })} minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange} />
+                          <SliderField label={t('settings.ptsThreshold')} min={1} max={80} value={edit.early_pts} onChange={v => setEdit({ early_pts: v })} styles={styles} rowStyle={{ marginTop: 10 }} />
                           <Text style={styles.inputLabel}>{t('settings.byEndOfQ')}</Text>
                           <QRow value={edit.early_pts_q} onChange={q => setEdit({ early_pts_q: q })} quarters={['1', '2', '3']} styles={styles} />
                         </>
@@ -1158,9 +1250,9 @@ export default function FavoritesScreen() {
                       ))}
                     </View>
 
-                    <TouchableOpacity style={[styles.updateBtn, { marginTop: 4 }]} onPress={() => savePlayerSettings(pid, p.name, edit.alert_type ?? p.alert_type)} disabled={saving}>
-                      <Text style={[styles.updateBtnText, savedId === pid && styles.savedBtnText]}>
-                        {savedId === pid ? t('settings.saved') : t('settings.update')}
+                    <TouchableOpacity style={[styles.updateBtn, { marginTop: 4 }, dirty && styles.updateBtnDirty]} onPress={() => savePlayerSettings(pid, p.name, edit.alert_type ?? p.alert_type)} disabled={saving}>
+                      <Text style={[styles.updateBtnText, dirty && styles.updateBtnTextDirty, savedId === pid && styles.savedBtnText]}>
+                        {savedId === pid ? t('settings.saved') : dirty ? t('ux.fav.saveChanges') : t('settings.update')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1199,10 +1291,16 @@ export default function FavoritesScreen() {
                         size={36}
                       />
                       <Text style={styles.favName}>{team.team_name ?? team.team_id}</Text>
-                      <TouchableOpacity onPress={() => togglePauseSoccerTeam(team.team_id)} style={[styles.pauseBtn, edit.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}>
-                        <Text style={[styles.pauseBtnText, { color: edit.paused ? C.textMuted : C.liveGreen }]}>{edit.paused ? 'OFF' : 'ON'}</Text>
+                      <TouchableOpacity
+                        onPress={() => togglePauseSoccerTeam(team.team_id)}
+                        style={[styles.pauseBtn, edit.paused ? styles.pauseBtnOff : styles.pauseBtnOn]}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: !edit.paused }}
+                        accessibilityLabel={t('ux.a11y.alertsFor', team.team_name ?? team.team_id)}
+                      >
+                        <Text style={[styles.pauseBtnText, { color: edit.paused ? C.textMuted : C.liveGreen }]}>{edit.paused ? t('active.off') : t('active.on')}</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => removeSoccerTeam(team.team_id)} style={styles.removeBtn}>
+                      <TouchableOpacity onPress={() => removeSoccerTeam(team.team_id, team.team_name ?? team.team_id)} style={styles.removeBtn}>
                         <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
                       </TouchableOpacity>
                     </View>
@@ -1270,7 +1368,7 @@ export default function FavoritesScreen() {
                         color={player.alert_type === 'alarm' ? C.red : C.textMuted}
                       />
                     </View>
-                    <TouchableOpacity onPress={() => removeSoccerPlayer(player.player_id)} style={styles.removeBtn}>
+                    <TouchableOpacity onPress={() => removeSoccerPlayer(player.player_id, player.player_name ?? player.player_id)} style={styles.removeBtn}>
                       <Text style={styles.removeBtnText}>{t('settings.remove')}</Text>
                     </TouchableOpacity>
                   </View>
@@ -1287,7 +1385,7 @@ export default function FavoritesScreen() {
 
           {/* ── Basketball Radar ──────────────────────────────────────── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>🏀 BASKETBALL</Text>
+            <Text style={styles.sectionTitle}>{t('ux.radar.bbTitle')}</Text>
             <Text style={styles.sectionDesc}>{t('settings.radarSub')}</Text>
 
             <View style={styles.switchRow}>
@@ -1306,7 +1404,7 @@ export default function FavoritesScreen() {
 
             {radar?.enabled && (
               <>
-                <Text style={[styles.inputLabel, { marginTop: 12 }]}>LEAGUES</Text>
+                <Text style={[styles.inputLabel, { marginTop: 12 }]}>{t('ux.search.leagues')}</Text>
                 <View style={styles.radarLeagueRow}>
                   {LEAGUES.map(lg => {
                     const active = radarLeagues.includes(lg.id);
@@ -1318,11 +1416,7 @@ export default function FavoritesScreen() {
                     );
                   })}
                 </View>
-                <View style={styles.sliderRow}>
-                  <Text style={styles.inputLabel}>{t('settings.maxDiff')}</Text>
-                  <Text style={styles.sliderValue}>{radarMaxDiff}</Text>
-                </View>
-                <Slider style={styles.slider} minimumValue={1} maximumValue={25} step={1} value={Number(radarMaxDiff)} onValueChange={v => setRadarMaxDiff(String(v))} minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange} />
+                <SliderField label={t('settings.maxDiff')} min={1} max={25} value={Number(radarMaxDiff)} onChange={v => setRadarMaxDiff(String(v))} styles={styles} />
                 <Text style={styles.inputLabel}>{t('settings.startFrom')}</Text>
                 <QRow value={radarStartQ} onChange={setRadarStartQ} styles={styles} />
                 <TouchableOpacity style={styles.updateBtn} onPress={() => patchGlobalRadar({ max_diff: parseInt(radarMaxDiff, 10) || 5, start_quarter: parseInt(radarStartQ, 10) || 4, leagues: radarLeagues })} disabled={saving}>
@@ -1440,7 +1534,7 @@ export default function FavoritesScreen() {
 
           {/* ── Basketball Historical ─────────────────────────────────── */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>🏀 BASKETBALL</Text>
+            <Text style={styles.sectionTitle}>{t('ux.hist.bbTitle')}</Text>
             <Text style={styles.sectionDesc}>{t('settings.historicalSub')}</Text>
 
             <View style={styles.switchRow}>
@@ -1533,20 +1627,25 @@ export default function FavoritesScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           ADD TEAM MODAL
       ═══════════════════════════════════════════════════════════════ */}
-      <Modal visible={teamModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={teamModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => (pickedTeam ? setPickedTeam(null) : closeTeamModal())}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
               {pickedTeam ? (
                 <TouchableOpacity onPress={() => setPickedTeam(null)} style={styles.backBtn}>
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
-                  <Text style={styles.backBtnText}>Teams</Text>
+                  <Text style={styles.backBtnText}>{t('ux.fav.teams')}</Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
               <Text style={styles.modalTitle}>
                 {pickedTeam ? pickedTeam.abbreviation : t('settings.selectTeam')}
               </Text>
-              <TouchableOpacity onPress={closeTeamModal} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closeTeamModal} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -1558,7 +1657,7 @@ export default function FavoritesScreen() {
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search team..."
+                    placeholder={t('ux.fav.searchTeam')}
                     placeholderTextColor={C.textMuted}
                     value={pickerSearch}
                     onChangeText={setPickerSearch}
@@ -1566,7 +1665,7 @@ export default function FavoritesScreen() {
                     autoCapitalize="none"
                   />
                   {pickerSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => setPickerSearch('')}>
+                    <TouchableOpacity onPress={() => setPickerSearch('')} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                       <Ionicons name="close-circle" size={16} color={C.textMuted} />
                     </TouchableOpacity>
                   )}
@@ -1636,16 +1735,7 @@ export default function FavoritesScreen() {
 
                   {!newTeamNoCondition && (
                     <>
-                      <View style={styles.sliderRow}>
-                        <Text style={styles.inputLabel}>{t('settings.maxDiff')}</Text>
-                        <Text style={styles.sliderValue}>{newTeamMaxDiff}</Text>
-                      </View>
-                      <Slider
-                        style={styles.slider}
-                        minimumValue={1} maximumValue={25} step={1}
-                        value={newTeamMaxDiff} onValueChange={setNewTeamMaxDiff}
-                        minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
-                      />
+                      <SliderField label={t('settings.maxDiff')} min={1} max={25} value={newTeamMaxDiff} onChange={setNewTeamMaxDiff} styles={styles} />
                     </>
                   )}
 
@@ -1681,8 +1771,8 @@ export default function FavoritesScreen() {
                     <Ionicons name="information-circle-outline" size={14} color={C.textMuted} />
                     <Text style={styles.configSummaryText}>
                       {newTeamNoCondition
-                        ? `Alert fires at the start of ${qLabel(newTeamStartQ)}, any score`
-                        : `Alert fires when diff ≤ ${newTeamMaxDiff || 5} pts from ${qLabel(newTeamStartQ)}`}
+                        ? t('ux.fav.firesAtStart', qName(newTeamStartQ, t))
+                        : t('ux.fav.firesWhenDiff', newTeamMaxDiff || 5, qName(newTeamStartQ, t), qFromLabel(newTeamStartQ, t))}
                     </Text>
                   </View>
 
@@ -1707,7 +1797,16 @@ export default function FavoritesScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           ADD PLAYER MODAL
       ═══════════════════════════════════════════════════════════════ */}
-      <Modal visible={playerModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={playerModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => {
+          if (pickedPlayer) setPickedPlayer(null);
+          else if (pickedTeamForPlayer) setPickedTeamForPlayer(null);
+          else closePlayerModal();
+        }}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
@@ -1718,7 +1817,7 @@ export default function FavoritesScreen() {
                 >
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
                   <Text style={styles.backBtnText}>
-                    {pickedPlayer ? pickedTeamForPlayer?.abbreviation : 'Teams'}
+                    {pickedPlayer ? pickedTeamForPlayer?.abbreviation : t('ux.fav.teams')}
                   </Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
@@ -1726,10 +1825,10 @@ export default function FavoritesScreen() {
                 {pickedPlayer
                   ? t('settings.configureAlert')
                   : pickedTeamForPlayer
-                    ? `${pickedTeamForPlayer.abbreviation} Roster`
+                    ? t('ux.fav.roster', pickedTeamForPlayer.abbreviation)
                     : t('settings.selectTeam')}
               </Text>
-              <TouchableOpacity onPress={closePlayerModal} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closePlayerModal} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -1741,7 +1840,7 @@ export default function FavoritesScreen() {
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search player..."
+                    placeholder={t('ux.fav.searchPlayer')}
                     placeholderTextColor={C.textMuted}
                     value={pickerSearch}
                     onChangeText={setPickerSearch}
@@ -1749,7 +1848,7 @@ export default function FavoritesScreen() {
                     autoCapitalize="none"
                   />
                   {pickerSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => setPickerSearch('')}>
+                    <TouchableOpacity onPress={() => setPickerSearch('')} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                       <Ionicons name="close-circle" size={16} color={C.textMuted} />
                     </TouchableOpacity>
                   )}
@@ -1881,16 +1980,7 @@ export default function FavoritesScreen() {
                     </View>
                     {newTotalPtsEnabled && (
                       <>
-                        <View style={[styles.sliderRow, { marginTop: 10 }]}>
-                          <Text style={styles.inputLabel}>{t('settings.ptsThreshold')}</Text>
-                          <Text style={styles.sliderValue}>{newTotalPts}</Text>
-                        </View>
-                        <Slider
-                          style={styles.slider}
-                          minimumValue={1} maximumValue={80} step={1}
-                          value={newTotalPts} onValueChange={setNewTotalPts}
-                          minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
-                        />
+                        <SliderField label={t('settings.ptsThreshold')} min={1} max={80} value={newTotalPts} onChange={setNewTotalPts} styles={styles} rowStyle={{ marginTop: 10 }} />
                       </>
                     )}
                   </View>
@@ -1905,16 +1995,7 @@ export default function FavoritesScreen() {
                     </View>
                     {newHotStartEnabled && (
                       <>
-                        <View style={[styles.sliderRow, { marginTop: 10 }]}>
-                          <Text style={styles.inputLabel}>{t('settings.ptsThreshold')}</Text>
-                          <Text style={styles.sliderValue}>{newHotStartPts}</Text>
-                        </View>
-                        <Slider
-                          style={styles.slider}
-                          minimumValue={1} maximumValue={80} step={1}
-                          value={newHotStartPts} onValueChange={setNewHotStartPts}
-                          minimumTrackTintColor={C.orange} maximumTrackTintColor={C.border} thumbTintColor={C.orange}
-                        />
+                        <SliderField label={t('settings.ptsThreshold')} min={1} max={80} value={newHotStartPts} onChange={setNewHotStartPts} styles={styles} rowStyle={{ marginTop: 10 }} />
                         <Text style={styles.inputLabel}>{t('settings.byEndOfQ')}</Text>
                         <QRow value={newHotStartQ} onChange={setNewHotStartQ} quarters={['1', '2', '3']} styles={styles} />
                       </>
@@ -1988,13 +2069,18 @@ export default function FavoritesScreen() {
       </Modal>
 
       {/* ── Add League Monitor Modal ──────────────────────────────────── */}
-      <Modal visible={leaguePickerVisible} animationType="slide" transparent>
+      <Modal
+        visible={leaguePickerVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setLeaguePickerVisible(false)}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
               <View style={{ width: 70 }} />
-              <Text style={styles.modalTitle}>Add League Monitor</Text>
-              <TouchableOpacity onPress={() => setLeaguePickerVisible(false)} style={styles.closeBtn}>
+              <Text style={styles.modalTitle}>{t('ux.fav.addLeague')}</Text>
+              <TouchableOpacity onPress={() => setLeaguePickerVisible(false)} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -2032,20 +2118,25 @@ export default function FavoritesScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           ADD SOCCER TEAM MODAL
       ═══════════════════════════════════════════════════════════════ */}
-      <Modal visible={soccerTeamModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={soccerTeamModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => (pickedSoccerTeam ? setPickedSoccerTeam(null) : closeSoccerTeamModal())}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
             <View style={styles.modalHeader}>
               {pickedSoccerTeam ? (
                 <TouchableOpacity onPress={() => setPickedSoccerTeam(null)} style={styles.backBtn}>
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
-                  <Text style={styles.backBtnText}>Teams</Text>
+                  <Text style={styles.backBtnText}>{t('ux.fav.teams')}</Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
               <Text style={styles.modalTitle}>
-                {pickedSoccerTeam ? pickedSoccerTeam.name : 'Add Soccer Team'}
+                {pickedSoccerTeam ? pickedSoccerTeam.name : t('ux.fav.addSoccerTeam')}
               </Text>
-              <TouchableOpacity onPress={closeSoccerTeamModal} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closeSoccerTeamModal} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -2056,7 +2147,7 @@ export default function FavoritesScreen() {
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search team..."
+                    placeholder={t('ux.fav.searchTeam')}
                     placeholderTextColor={C.textMuted}
                     value={soccerTeamSearch}
                     onChangeText={setSoccerTeamSearch}
@@ -2064,7 +2155,7 @@ export default function FavoritesScreen() {
                     autoCapitalize="none"
                   />
                   {soccerTeamSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => setSoccerTeamSearch('')}>
+                    <TouchableOpacity onPress={() => setSoccerTeamSearch('')} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                       <Ionicons name="close-circle" size={16} color={C.textMuted} />
                     </TouchableOpacity>
                   )}
@@ -2112,7 +2203,7 @@ export default function FavoritesScreen() {
                       }}
                       ItemSeparatorComponent={ListSeparator}
                       contentContainerStyle={{ paddingBottom: 24 }}
-                      ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>No teams found</Text>}
+                      ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>{t('ux.noTeams')}</Text>}
                     />
                   )
                 ) : leagueBrowseLoading ? (
@@ -2173,7 +2264,7 @@ export default function FavoritesScreen() {
                     }}
                     ItemSeparatorComponent={ListSeparator}
                     contentContainerStyle={{ paddingBottom: 24 }}
-                    ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>No teams found — try searching by name.</Text>}
+                    ListEmptyComponent={<Text style={[styles.emptyHint, { padding: 16 }]}>{t('ux.noTeamsHint')}</Text>}
                   />
                 )}
               </>
@@ -2186,7 +2277,7 @@ export default function FavoritesScreen() {
                     <SoccerTeamLogo teamId={pickedSoccerTeam.id} teamIds={pickedSoccerTeam.ids} name={pickedSoccerTeam.name} crestMap={teamCrestMap} size={36} />
                     <Text style={styles.configTitle}>{pickedSoccerTeam.name}</Text>
                   </View>
-                  <Text style={styles.configSub}>Configure alerts for when this team plays.</Text>
+                  <Text style={styles.configSub}>{t('ux.fav.configTeamSub')}</Text>
 
                   <SoccerCriteriaEditor
                     config={newSoccerConfig}
@@ -2233,7 +2324,16 @@ export default function FavoritesScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           ADD SOCCER PLAYER MODAL
       ═══════════════════════════════════════════════════════════════ */}
-      <Modal visible={soccerPlayerModalVisible} animationType="slide" transparent>
+      <Modal
+        visible={soccerPlayerModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => {
+          if (pickedSoccerPlayer) setPickedSoccerPlayer(null);
+          else if (pickedWcTeam) setPickedWcTeam(null);
+          else closeSoccerPlayerModal();
+        }}
+      >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalSheet, { paddingBottom: insets.bottom }]}>
 
@@ -2246,14 +2346,14 @@ export default function FavoritesScreen() {
                 >
                   <Ionicons name="arrow-back" size={20} color={C.accentBlue} />
                   <Text style={styles.backBtnText} numberOfLines={1}>
-                    {pickedSoccerPlayer ? pickedWcTeam?.name ?? 'Players' : 'Teams'}
+                    {pickedSoccerPlayer ? pickedWcTeam?.name ?? t('ux.fav.players') : t('ux.fav.teams')}
                   </Text>
                 </TouchableOpacity>
               ) : <View style={{ width: 70 }} />}
               <Text style={styles.modalTitle} numberOfLines={1}>
-                {pickedSoccerPlayer ? pickedSoccerPlayer.name : pickedWcTeam ? pickedWcTeam.name : 'Add Soccer Player'}
+                {pickedSoccerPlayer ? pickedSoccerPlayer.name : pickedWcTeam ? pickedWcTeam.name : t('ux.fav.addSoccerPlayer')}
               </Text>
-              <TouchableOpacity onPress={closeSoccerPlayerModal} style={styles.closeBtn}>
+              <TouchableOpacity onPress={closeSoccerPlayerModal} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel={t('ux.a11y.close')}>
                 <Ionicons name="close" size={22} color={C.textMuted} />
               </TouchableOpacity>
             </View>
@@ -2266,7 +2366,7 @@ export default function FavoritesScreen() {
                   <Ionicons name="search" size={16} color={C.textMuted} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Search country..."
+                    placeholder={t('ux.fav.searchCountry')}
                     placeholderTextColor={C.textMuted}
                     value={soccerPlayerSearch}
                     onChangeText={setSoccerPlayerSearch}
@@ -2274,7 +2374,7 @@ export default function FavoritesScreen() {
                     autoCapitalize="none"
                   />
                   {soccerPlayerSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => setSoccerPlayerSearch('')}>
+                    <TouchableOpacity onPress={() => setSoccerPlayerSearch('')} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                       <Ionicons name="close-circle" size={16} color={C.textMuted} />
                     </TouchableOpacity>
                   )}
@@ -2320,7 +2420,7 @@ export default function FavoritesScreen() {
               ) : wcSquadPlayers.length === 0 ? (
                 <View style={{ padding: 32, alignItems: 'center', gap: 8 }}>
                   <Ionicons name="people-outline" size={32} color={C.textMuted} />
-                  <Text style={[styles.emptyHint, { textAlign: 'center' }]}>Squad not available</Text>
+                  <Text style={[styles.emptyHint, { textAlign: 'center' }]}>{t('ux.fav.noSquad')}</Text>
                 </View>
               ) : (
                 <FlatList
@@ -2378,7 +2478,7 @@ export default function FavoritesScreen() {
                     {[pickedSoccerPlayer.team_name, pickedSoccerPlayer.position].filter(Boolean).join('  ·  ')}
                   </Text>
 
-                  <Text style={[styles.inputLabel, { marginBottom: 8 }]}>ALERT MODE</Text>
+                  <Text style={[styles.inputLabel, { marginBottom: 8 }]}>{t('soccer.alarm.modeHeader')}</Text>
                   <View style={styles.alertTypeRow}>
                     {(['alarm', 'silent'] as const).map(type => (
                       <TouchableOpacity
@@ -2413,17 +2513,7 @@ export default function FavoritesScreen() {
         </View>
       </Modal>
 
-      <Modal visible={infoModal.visible} transparent animationType="fade" onRequestClose={hideInfo}>
-        <View style={styles.infoOverlay}>
-          <View style={styles.infoBox}>
-            <Text style={styles.infoTitle}>{infoModal.title}</Text>
-            <Text style={styles.infoMessage}>{infoModal.message}</Text>
-            <TouchableOpacity style={styles.infoOkBtn} onPress={hideInfo}>
-              <Text style={styles.infoOkText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      <ConfirmDialog request={dialog} onDismiss={() => setDialog(null)} />
 
     </SafeAreaView>
   );

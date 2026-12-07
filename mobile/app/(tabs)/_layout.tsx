@@ -3,7 +3,6 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dimensions, Easing as RNEasing, StyleSheet, TouchableOpacity, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
   interpolateColor,
   useDerivedValue,
@@ -15,16 +14,15 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
+import { useReduceMotion } from '../../hooks/use-reduce-motion';
 
 export const unstable_settings = { initialRouteName: 'feed' };
 
 import { ErrorBoundary } from '../../components/error-boundary';
-import { ThemeProvider, useTheme } from '../../context/ThemeContext';
-import { LanguageProvider, useLanguage } from '../../context/LanguageContext';
+import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { DrawerProvider } from '../../components/drawer-menu';
-import { WelcomeGuide } from '../../components/welcome-guide';
 
-const GUIDE_SEEN_KEY   = 'guide_seen_v1';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -54,14 +52,16 @@ function TabIcon({ focused, children }: { focused: boolean; children: React.Reac
   const scale     = useSharedValue(1);
   const translateY = useSharedValue(0);
   const mounted   = useRef(false);
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
     if (!mounted.current) { mounted.current = true; return; }
-    if (focused) {
+    // The little bounce is decoration: skip it with reduced motion.
+    if (focused && !reduceMotion) {
       scale.value      = withSequence(withTiming(1.15, { duration: 0 }), withSpring(1, { damping: 14, stiffness: 200 }));
       translateY.value = withSequence(withTiming(-3,  { duration: 0 }), withSpring(0, { damping: 14, stiffness: 200 }));
     }
-  }, [focused]);
+  }, [focused, reduceMotion, scale, translateY]);
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }, { translateY: translateY.value }],
@@ -74,13 +74,40 @@ function TabIcon({ focused, children }: { focused: boolean; children: React.Reac
 
 const HIDDEN_ON_ROUTES = new Set(['favorites', 'settings']);
 
-// Hide the tab bar entirely on Alert Settings and Settings screens. The bar
-// lives in its own component so its hooks always run in the same order; it
-// unmounts while hidden, so its indicator state starts fresh when it returns.
+// Hide the tab bar on Alert Settings and Settings. It fades and slides down
+// together with the screen's cross-fade (it used to vanish in one frame), and
+// unmounts once out of sight, so its indicator state starts fresh when it
+// returns. The bar lives in its own component so its hooks always run in the
+// same order.
 function CustomTabBar(props: BottomTabBarProps) {
   const currentRouteName = props.state.routes[props.state.index]?.name ?? '';
-  if (HIDDEN_ON_ROUTES.has(currentRouteName)) return null;
-  return <VisibleTabBar {...props} />;
+  const hidden = HIDDEN_ON_ROUTES.has(currentRouteName);
+  const reduceMotion = useReduceMotion();
+  const [mounted, setMounted] = useState(!hidden);
+  if (!hidden && !mounted) setMounted(true);
+  const shown = useSharedValue(hidden ? 0 : 1);
+
+  useEffect(() => {
+    const target = hidden ? 0 : 1;
+    shown.value = reduceMotion
+      ? target
+      : withTiming(target, { duration: TAB_SWITCH_MS, easing: Easing.out(Easing.cubic) });
+    if (!hidden) return;
+    const id = setTimeout(() => setMounted(false), reduceMotion ? 0 : TAB_SWITCH_MS);
+    return () => clearTimeout(id);
+  }, [hidden, reduceMotion, shown]);
+
+  const barStyle = useAnimatedStyle(() => ({
+    opacity: shown.value,
+    transform: [{ translateY: (1 - shown.value) * 24 }],
+  }));
+
+  if (!mounted) return null;
+  return (
+    <Animated.View style={barStyle} pointerEvents={hidden ? 'none' : 'auto'}>
+      <VisibleTabBar {...props} />
+    </Animated.View>
+  );
 }
 
 // One tab. Its outline and filled icons, and its label colour, cross-fade with
@@ -120,7 +147,12 @@ function TabButton({ tab, index, tabWidth, indicatorX, label, isCurrent, onPress
           </Animated.View>
         </View>
       </TabIcon>
-      <Animated.Text style={[{ fontSize: 11, fontWeight: '600', marginTop: 2 }, labelStyle]}>
+      {/* The bar has a fixed height, so cap how far the label grows with the system font. */}
+      <Animated.Text
+        style={[{ fontSize: 11, fontWeight: '600', marginTop: 2 }, labelStyle]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.3}
+      >
         {label}
       </Animated.Text>
     </TouchableOpacity>
@@ -211,24 +243,9 @@ function VisibleTabBar({ state, navigation, insets }: BottomTabBarProps) {
 function TabLayoutInner() {
   const router = useRouter();
   const { colors, } = useTheme();
-  const { t } = useLanguage();
-  const [guideVisible, setGuideVisible] = useState(false);
-
-  // First launch only: the welcome guide.
-  useEffect(() => {
-    AsyncStorage.getItem(GUIDE_SEEN_KEY).then(guide => {
-      if (!guide) setGuideVisible(true);
-    }).catch(() => {});
-  }, []);
-
-  const handleGuideClose = () => {
-    setGuideVisible(false);
-    AsyncStorage.setItem(GUIDE_SEEN_KEY, '1').catch(() => {});
-  };
-
+  // The first-launch welcome guide is in the root layout, before the
+  // permissions screen.
   return (
-    <>
-    <WelcomeGuide visible={guideVisible} onClose={handleGuideClose} />
     <DrawerProvider
       onOpenSettings={() => router.navigate('/settings' as any)}
       onOpenFavorites={() => router.navigate('/favorites' as any)}
@@ -246,9 +263,8 @@ function TabLayoutInner() {
             animation: 'timing',
             config: { duration: TAB_SWITCH_MS, easing: RNEasing.out(RNEasing.cubic) },
           },
-          // The app's own background behind the fading screens. The navigation
-          // theme follows the phone's setting, which can differ from the app's
-          // theme, and would flash through mid-fade.
+          // The app's own background behind the fading screens, so nothing
+          // else can show through mid-fade.
           sceneStyle: { backgroundColor: colors.bg },
           tabBarStyle: { backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0, shadowOpacity: 0 },
         }}
@@ -264,18 +280,14 @@ function TabLayoutInner() {
       </Tabs>
       </View>
     </DrawerProvider>
-    </>
   );
 }
 
 export default function TabLayout() {
   return (
+    // The theme and language providers are in the root layout.
     <ErrorBoundary>
-      <ThemeProvider>
-        <LanguageProvider>
-          <TabLayoutInner />
-        </LanguageProvider>
-      </ThemeProvider>
+      <TabLayoutInner />
     </ErrorBoundary>
   );
 }

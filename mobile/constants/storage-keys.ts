@@ -22,3 +22,9 @@ export const SPORTS_CACHE_KEY = 'sports_cache_v2';
 
 /** Cached /all-teams-and-players basketball teams. */
 export const ALL_TEAMS_CACHE_KEY = 'all_teams_cache_v1';
+
+/** 'dark' | 'light'. Read by ThemeContext and by the crash screen. */
+export const THEME_KEY = 'nba_alarm_theme';
+
+/** 'en' | 'he'. Read by LanguageContext and by the crash screen. */
+export const LANG_KEY = 'nba_alarm_lang';

@@ -1,8 +1,10 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Tap } from './tap';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 
 export interface CompactMatchRowProps {
   // Status column
@@ -51,19 +53,26 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
   watchScore,
 }: CompactMatchRowProps) {
   const { colors, noSpoiler } = useTheme();
+  const { t } = useLanguage();
   const showScore = homeScore != null && awayScore != null;
   const showPens = homePensScore != null && awayPensScore != null;
   const maskScore = noSpoiler && isFinished;
+  // One line for TalkBack: teams, score (unless hidden for no-spoiler) and status.
+  const a11yLabel = [
+    showScore && !maskScore ? `${homeName} ${homeScore}, ${awayName} ${awayScore}` : `${homeName} – ${awayName}`,
+    statusLabel,
+  ].filter(Boolean).join(', ');
   const wsColor = watchScore == null ? colors.textMuted
     : watchScore >= 8 ? '#22c55e'
     : watchScore >= 5 ? '#FF6B00'
     : '#6b8aad';
 
   return (
-    <TouchableOpacity
+    // Android's ripple on the row, instead of the whole row fading.
+    <Tap
       style={[styles.row, { borderBottomColor: colors.borderMuted }]}
       onPress={onRowTap}
-      activeOpacity={0.7}
+      accessibilityLabel={a11yLabel}
     >
       {/* Status column */}
       <View style={styles.statusCol}>
@@ -74,12 +83,17 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
             { color: isLive ? colors.liveGreen : colors.textMuted },
           ]}
           numberOfLines={1}
+          // The column has a fixed width: at a large system font the time
+          // shrinks to fit instead of ending in "4:3…".
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}
+          maxFontSizeMultiplier={1.6}
         >
           {statusLabel}
         </Text>
         {isFinished && watchScore != null && (
           <View style={[styles.wsBadge, { backgroundColor: `${wsColor}22`, borderColor: `${wsColor}99` }]}>
-            <Text style={[styles.wsText, { color: wsColor }]}>{watchScore.toFixed(1)}</Text>
+            <Text style={[styles.wsText, { color: wsColor }]} maxFontSizeMultiplier={1.6}>{watchScore.toFixed(1)}</Text>
           </View>
         )}
       </View>
@@ -125,7 +139,15 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
 
       {/* Bell */}
       {!hideBell && (
-        <TouchableOpacity onPress={onBellTap} style={styles.bell} hitSlop={8}>
+        <TouchableOpacity
+          onPress={onBellTap}
+          style={styles.bell}
+          // 26 pt icon area + 12 each side: about the recommended 48.
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel={t('alarm.setAlarm')}
+          accessibilityState={{ selected: hasAlarm }}
+        >
           <Ionicons
             name={hasAlarm ? 'notifications' : 'notifications-outline'}
             size={18}
@@ -133,7 +155,7 @@ export const CompactMatchRow = React.memo(function CompactMatchRow({
           />
         </TouchableOpacity>
       )}
-    </TouchableOpacity>
+    </Tap>
   );
 });
 

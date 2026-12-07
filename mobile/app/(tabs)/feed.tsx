@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -20,11 +21,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
 import { useTheme } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
+import { useLanguage, type TFunc } from '../../context/LanguageContext';
 import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { RefreshBar } from '../../components/refresh-bar';
 import { CompactMatchRow } from '../../components/compact-match-row';
+import { SkeletonMatchList } from '../../components/skeleton-card';
+import { useScrollToToday } from '../../hooks/use-scroll-to-today';
+import { OfflineStrip } from '../../components/offline-strip';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
 import { WC2026_SEARCH_TEAMS, WC2026_TEAMS } from '../../data/wc2026-teams';
@@ -35,11 +39,13 @@ import {
   bballRows,
   fetchFeed,
   getWatchScores,
+  isFeedReachable,
   keepWatchScores,
   latestBballGame,
   latestSoccerMatch,
   rangesTodayFirst,
   soccerNeedsLiveRefresh,
+  subscribeFeedReachable,
   withWatchScores,
 } from '../../services/feed-service';
 import type { BballGameRow, FeedItem } from '../../services/feed-service';
@@ -85,6 +91,9 @@ interface DateGroup {
 
 const FEED_CACHE_KEY   = 'feed_cache_v3';
 const FOOTBALL_BROWSE_CACHE_KEY = 'football_browse_cache_v2';
+/** Pull-to-refresh keeps its spinner until the data is back, but no longer
+ *  than this; past it the thin bar at the top carries on alone. */
+const PULL_SPINNER_MAX_MS = 5000;
 
 interface FeedCache { dateGroups: DateGroup[]; followKey: string; savedAt: number; }
 
@@ -496,13 +505,34 @@ export default function FeedScreen() {
     setRefreshing(true);
     const store = await getFollowStore().catch(() => followStore!);
     setFollowStore(store);
-    // Fire-and-forget: data merges in silently via the flush interval.
-    // Spinner stops immediately — no waiting for all ~80 requests to finish.
+    // Data merges in as it arrives. The spinner stays until the load is done
+    // (it used to stop at once, before anything had refreshed), capped so a
+    // slow source can't hold it.
     if (store && hasAnyFollow(store)) {
-      loadMatches(store, { silent: true, seed: dateGroupsRef.current });
+      await Promise.race([
+        loadMatches(store, { silent: true, seed: dateGroupsRef.current }).catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, PULL_SPINNER_MAX_MS)),
+      ]);
     }
     setRefreshing(false);
   };
+
+  // Stable callbacks, so the memoised day, league and row components below
+  // skip redrawing when something unrelated changes (opening a sheet, say).
+  const onSelectSoccer = useCallback((m: SoccerMatch) => {
+    if (soccerMatchRoute(m) === 'alarm') setSelectedSoccer(m);
+    else setSelectedMatchSummary(m);
+  }, []);
+  const onSelectBball = useCallback((game: FeedBballGame, leagueId: string, yyyymmdd: string) => {
+    if (game.status === 'pre') setSelectedBballAlarm({ game, leagueId, yyyymmdd });
+    else setSelectedBball({ game, leagueId, yyyymmdd });
+  }, []);
+
+  const feedReachable = useSyncExternalStore(subscribeFeedReachable, isFeedReachable);
+  // Open on today, not on the past days above it.
+  const { scrollRef, onScrollBeginDrag, onAnchorLayout } = useScrollToToday();
+  const today = todayStr();
+  const anchorDay = dateGroups.find(g => g.yyyymmdd >= today)?.yyyymmdd;
 
   const handleFollowStoreChanged = useCallback(() => {
     getFollowStore().then(store => {
@@ -522,21 +552,21 @@ export default function FeedScreen() {
           style={[styles.searchPill, { backgroundColor: colors.card, borderColor: colors.border }]}
           onPress={() => setSearchVisible(true)}
           activeOpacity={0.75}
+          accessibilityRole="search"
         >
           <Ionicons name="search-outline" size={15} color={colors.textMuted} />
-          <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]}>
+          <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.4}>
             {t('sports.searchHint')}
           </Text>
         </TouchableOpacity>
       </TabHeader>
 
       <SportFilterPills value={sportFilter} onChange={setSportFilter} />
+      <OfflineStrip visible={!feedReachable && hasAnyFavorite} />
       <RefreshBar visible={bgRefreshing} />
 
       {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.orange} size="large" />
-        </View>
+        <SkeletonMatchList />
       ) : !hasAnyFavorite ? (
         <EmptyFavoritesState colors={colors} t={t} onSearch={() => setSearchVisible(true)} />
       ) : dateGroups.length === 0 ? (
@@ -545,31 +575,29 @@ export default function FeedScreen() {
         </View>
       ) : (
         <ScrollView
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          ref={scrollRef}
+          onScrollBeginDrag={onScrollBeginDrag}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.orange}
+              colors={[colors.orange]}
+            />
+          }
           showsVerticalScrollIndicator={false}
         >
           {dateGroups.map(dayGroup => (
-            <DateSection
-              key={dayGroup.yyyymmdd}
-              group={dayGroup}
-              sportFilter={sportFilter}
-              colors={colors}
-              t={t}
-              onSelectSoccer={(m) => {
-                if (soccerMatchRoute(m) === 'alarm') {
-                  setSelectedSoccer(m);
-                } else {
-                  setSelectedMatchSummary(m);
-                }
-              }}
-              onSelectBball={(game, leagueId, yyyymmdd) => {
-                if (game.status === 'pre') {
-                  setSelectedBballAlarm({ game, leagueId, yyyymmdd });
-                } else {
-                  setSelectedBball({ game, leagueId, yyyymmdd });
-                }
-              }}
-            />
+            <View key={dayGroup.yyyymmdd} onLayout={dayGroup.yyyymmdd === anchorDay ? onAnchorLayout : undefined}>
+              <DateSection
+                group={dayGroup}
+                sportFilter={sportFilter}
+                colors={colors}
+                t={t}
+                onSelectSoccer={onSelectSoccer}
+                onSelectBball={onSelectBball}
+              />
+            </View>
           ))}
           <View style={{ height: 32 }} />
         </ScrollView>
@@ -629,10 +657,10 @@ export default function FeedScreen() {
 
 // ── Search modal ──────────────────────────────────────────────────────────────
 
-function _formatKickoff(kickoff: string | null | undefined): string {
+function _formatKickoff(kickoff: string | null | undefined, t: TFunc): string {
   if (!kickoff) return '—';
   const d = new Date(kickoff);
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(t('ux.dateLocale'), { month: 'short', day: 'numeric' });
 }
 
 function _compLabel(comp: string | null | undefined): string {
@@ -650,6 +678,7 @@ function SearchFollowsModal({
   colors: ReturnType<typeof useTheme>['colors'];
 }) {
   const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
   const [query, setQuery]     = useState('');
   const [results, setResults] = useState<{ teams: SearchTeam[]; leagues: SearchLeague[] }>({ teams: [], leagues: [] });
   const [searching, setSearching] = useState(false);
@@ -837,6 +866,7 @@ function SearchFollowsModal({
   };
 
   const toggleLeague = async (league: SearchLeague) => {
+    Haptics.selectionAsync().catch(() => {});
     const already = isLeagueFollowed(localStore, league.id);
     if (already) {
       const { [league.id]: _r, ...rest } = localStore.leagues;
@@ -861,6 +891,7 @@ function SearchFollowsModal({
 
   const handleAddRemove = async () => {
     if (!previewTeam) return;
+    Haptics.selectionAsync().catch(() => {});
     const already = isTeamFollowed(localStore, previewTeam.id);
     await doToggleTeam(previewTeam);
     if (!already) {
@@ -896,7 +927,7 @@ function SearchFollowsModal({
     const drew = isFinal && myScore === oppScore;
     return (
       <View key={key} style={[searchStyles.matchRow, { borderBottomColor: colors.border }]}>
-        <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(g.date)}</Text>
+        <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(g.date, t)}</Text>
         <View style={{ flex: 1 }}>
           <Text style={[searchStyles.matchName, { color: colors.textPrimary }]} numberOfLines={1}>
             {isHome ? 'vs' : '@'} <Text style={{ fontWeight: '700' }}>{opp}</Text>
@@ -915,7 +946,13 @@ function SearchFollowsModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      // Android Back leaves a team's preview first, like its back arrow.
+      onRequestClose={() => (previewTeam ? setPreviewTeam(null) : onClose())}
+    >
       <View style={[searchStyles.container, { backgroundColor: colors.bg }]}>
 
         {/* ── Team preview panel ── */}
@@ -923,7 +960,12 @@ function SearchFollowsModal({
           <View style={{ flex: 1 }}>
             {/* Header */}
             <View style={[searchStyles.searchBar, { paddingTop: insets.top + 8, borderBottomColor: colors.border }]}>
-              <TouchableOpacity onPress={() => setPreviewTeam(null)} style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
+              <TouchableOpacity
+                onPress={() => setPreviewTeam(null)}
+                style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                accessibilityRole="button"
+                accessibilityLabel={t('ux.a11y.back')}
+              >
                 <Ionicons name="chevron-back" size={22} color={colors.textPrimary} />
               </TouchableOpacity>
               {previewTeam.logo
@@ -933,7 +975,7 @@ function SearchFollowsModal({
                 {previewTeam.name}
               </Text>
               <TouchableOpacity onPress={onClose} style={searchStyles.doneBtn}>
-                <Text style={[searchStyles.doneTxt, { color: colors.textPrimary }]}>Done</Text>
+                <Text style={[searchStyles.doneTxt, { color: colors.textPrimary }]}>{t('ux.done')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -944,13 +986,13 @@ function SearchFollowsModal({
                 {/* ── Soccer upcoming ── */}
                 {upcomingMatches.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>UPCOMING</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>{t('ux.search.upcoming')}</Text>
                     {upcomingMatches.map(m => {
                       const isHome = m.home?.name === previewTeam.name;
                       const opp = isHome ? m.away?.name : m.home?.name;
                       return (
                         <View key={m.id} style={[searchStyles.matchRow, { borderBottomColor: colors.border }]}>
-                          <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(m.kickoff)}</Text>
+                          <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(m.kickoff, t)}</Text>
                           <View style={{ flex: 1 }}>
                             <Text style={[searchStyles.matchName, { color: colors.textPrimary }]} numberOfLines={1}>
                               {isHome ? 'vs' : '@'} <Text style={{ fontWeight: '700' }}>{opp}</Text>
@@ -965,14 +1007,14 @@ function SearchFollowsModal({
                 {/* ── Basketball upcoming ── */}
                 {bbUpcoming.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>UPCOMING</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>{t('ux.search.upcoming')}</Text>
                     {bbUpcoming.map((g, i) => _bbGameRow(g, previewTeam.name, `bbu-${i}`))}
                   </>
                 )}
                 {/* ── Soccer recent ── */}
                 {recentMatches.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted, marginTop: 8 }]}>RECENT</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted, marginTop: 8 }]}>{t('ux.search.recent')}</Text>
                     {recentMatches.map(m => {
                       const isHome = m.home?.name === previewTeam.name;
                       const myScore  = isHome ? m.home?.score : m.away?.score;
@@ -982,7 +1024,7 @@ function SearchFollowsModal({
                       const drew = myScore != null && oppScore != null && myScore === oppScore;
                       return (
                         <View key={m.id} style={[searchStyles.matchRow, { borderBottomColor: colors.border }]}>
-                          <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(m.kickoff)}</Text>
+                          <Text style={[searchStyles.matchDate, { color: colors.textMuted }]}>{_formatKickoff(m.kickoff, t)}</Text>
                           <View style={{ flex: 1 }}>
                             <Text style={[searchStyles.matchName, { color: colors.textPrimary }]} numberOfLines={1}>
                               {isHome ? 'vs' : '@'} <Text style={{ fontWeight: '700' }}>{opp}</Text>
@@ -1002,13 +1044,13 @@ function SearchFollowsModal({
                 {/* ── Basketball recent ── */}
                 {bbRecent.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted, marginTop: 8 }]}>RECENT</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted, marginTop: 8 }]}>{t('ux.search.recent')}</Text>
                     {bbRecent.map((g, i) => _bbGameRow(g, previewTeam.name, `bbr-${i}`))}
                   </>
                 )}
                 {!hasGames && (
                   <View style={searchStyles.placeholder}>
-                    <Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>No recent or upcoming games found</Text>
+                    <Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>{t('ux.search.noGames')}</Text>
                   </View>
                 )}
               </ScrollView>
@@ -1022,7 +1064,7 @@ function SearchFollowsModal({
                   return (
                     <View style={[searchStyles.addBtn, { backgroundColor: '#14532d' }]}>
                       <Ionicons name="checkmark-circle" size={20} color="#4ade80" />
-                      <Text style={[searchStyles.addBtnTxt, { color: '#4ade80' }]}>Added to Favorites!</Text>
+                      <Text style={[searchStyles.addBtnTxt, { color: '#4ade80' }]}>{t('ux.search.added')}</Text>
                     </View>
                   );
                 }
@@ -1030,14 +1072,14 @@ function SearchFollowsModal({
                   return (
                     <TouchableOpacity style={[searchStyles.addBtn, { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }]} onPress={handleAddRemove}>
                       <Ionicons name="star" size={18} color="#F59E0B" />
-                      <Text style={[searchStyles.addBtnTxt, { color: colors.textPrimary }]}>Following · Tap to remove</Text>
+                      <Text style={[searchStyles.addBtnTxt, { color: colors.textPrimary }]}>{t('ux.search.following')}</Text>
                     </TouchableOpacity>
                   );
                 }
                 return (
                   <TouchableOpacity style={[searchStyles.addBtn, { backgroundColor: colors.orange }]} onPress={handleAddRemove}>
                     <Ionicons name="star-outline" size={18} color="#fff" />
-                    <Text style={[searchStyles.addBtnTxt, { color: '#fff' }]}>Add to Favorites</Text>
+                    <Text style={[searchStyles.addBtnTxt, { color: '#fff' }]}>{t('ux.search.add')}</Text>
                   </TouchableOpacity>
                 );
               })()}
@@ -1052,7 +1094,7 @@ function SearchFollowsModal({
                 <TextInput
                   ref={inputRef}
                   style={[searchStyles.input, { color: colors.textPrimary }]}
-                  placeholder="Search teams & leagues…"
+                  placeholder={t('ux.search.placeholder')}
                   placeholderTextColor={colors.textMuted}
                   value={query}
                   onChangeText={setQuery}
@@ -1061,13 +1103,13 @@ function SearchFollowsModal({
                   autoCorrect={false}
                 />
                 {query.length > 0 && (
-                  <TouchableOpacity onPress={() => setQuery('')} style={{ padding: 8 }}>
+                  <TouchableOpacity onPress={() => setQuery('')} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel={t('ux.a11y.clearSearch')}>
                     <Ionicons name="close-circle" size={16} color={colors.textMuted} />
                   </TouchableOpacity>
                 )}
               </View>
               <TouchableOpacity onPress={onClose} style={searchStyles.doneBtn}>
-                <Text style={[searchStyles.doneTxt, { color: colors.textPrimary }]}>Done</Text>
+                <Text style={[searchStyles.doneTxt, { color: colors.textPrimary }]}>{t('ux.done')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -1090,7 +1132,7 @@ function SearchFollowsModal({
                         color={browseSport === sport ? '#FF6B00' : colors.textMuted}
                       />
                       <Text style={[searchStyles.pillTxt, { color: colors.textMuted }, browseSport === sport && searchStyles.pillTxtActive]}>
-                        {sport === 'football' ? 'Football' : 'Basketball'}
+                        {sport === 'football' ? t('sport.football') : t('sport.basketball')}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -1182,7 +1224,7 @@ function SearchFollowsModal({
                         </TouchableOpacity>
                       );
                     }}
-                    ListEmptyComponent={<View style={searchStyles.placeholder}><Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>No teams found</Text></View>}
+                    ListEmptyComponent={<View style={searchStyles.placeholder}><Text style={[searchStyles.placeholderTxt, { color: colors.textMuted }]}>{t('ux.noTeams')}</Text></View>}
                     contentContainerStyle={{ paddingBottom: 40 }}
                   />
                 )}
@@ -1195,7 +1237,7 @@ function SearchFollowsModal({
               <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 {results.leagues.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>LEAGUES</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>{t('ux.search.leagues')}</Text>
                     {results.leagues.map(league => {
                       const followed = isLeagueFollowed(localStore, league.id);
                       return (
@@ -1203,7 +1245,7 @@ function SearchFollowsModal({
                           <LeagueLogo leagueId={league.id} size={28} />
                           <View style={{ flex: 1 }}>
                             <Text style={[searchStyles.rowName, { color: colors.textPrimary }]}>{league.name}</Text>
-                            <Text style={[searchStyles.rowSub, { color: colors.textMuted }]}>{league.sport === 'football' ? '⚽ Football' : '🏀 Basketball'}</Text>
+                            <Text style={[searchStyles.rowSub, { color: colors.textMuted }]}>{t(league.sport === 'football' ? 'ux.sport.football' : 'ux.sport.basketball')}</Text>
                           </View>
                           <Ionicons name={followed ? 'star' : 'star-outline'} size={22} color={followed ? '#F59E0B' : colors.textMuted} />
                         </TouchableOpacity>
@@ -1213,7 +1255,7 @@ function SearchFollowsModal({
                 )}
                 {results.teams.length > 0 && (
                   <>
-                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>TEAMS</Text>
+                    <Text style={[searchStyles.sectionHeader, { color: colors.textMuted }]}>{t('ux.search.teams')}</Text>
                     {results.teams.map(team => {
                       const followed = isTeamFollowed(localStore, team.id);
                       const initials = (team.name ?? '').split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -1226,7 +1268,7 @@ function SearchFollowsModal({
                           <View style={{ flex: 1 }}>
                             <Text style={[searchStyles.rowName, { color: colors.textPrimary }]}>{team.name}</Text>
                             <Text style={[searchStyles.rowSub, { color: colors.textMuted }]}>
-                              {team.sport === 'football' ? '⚽ Football' : '🏀 Basketball'}
+                              {t(team.sport === 'football' ? 'ux.sport.football' : 'ux.sport.basketball')}
                               {team.league ? ` · ${leagueDisplayName(team.league)}` : ''}
                             </Text>
                           </View>
@@ -1256,13 +1298,15 @@ function EmptyFavoritesState({ colors, t, onSearch }: { colors: ReturnType<typeo
       <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>{t('favorites.feed.empty.subtitle')}</Text>
       <TouchableOpacity onPress={onSearch} style={[styles.searchCta, { backgroundColor: colors.card, borderColor: colors.border }]} activeOpacity={0.7}>
         <Ionicons name="search-outline" size={16} color={colors.textPrimary} />
-        <Text style={[styles.searchCtaTxt, { color: colors.textPrimary }]}>Search teams & leagues</Text>
+        <Text style={[styles.searchCtaTxt, { color: colors.textPrimary }]}>{t('ux.search.cta')}</Text>
       </TouchableOpacity>
     </View>
   );
 }
 
-function DateSection({
+const NOOP = () => {};
+
+const DateSection = React.memo(function DateSection({
   group, sportFilter, colors, t, onSelectSoccer, onSelectBball,
 }: {
   group: DateGroup;
@@ -1296,9 +1340,9 @@ function DateSection({
       ))}
     </View>
   );
-}
+});
 
-function LeagueSection({
+const LeagueSection = React.memo(function LeagueSection({
   group, yyyymmdd, colors, onSelectSoccer, onSelectBball,
 }: {
   group: LeagueGroup;
@@ -1315,16 +1359,21 @@ function LeagueSection({
         </Text>
       </View>
       {group.soccer.map(match => (
-        <SoccerRow key={match.id} match={match} colors={colors} onTap={() => onSelectSoccer(match)} />
+        <SoccerRow key={match.id} match={match} colors={colors} onSelect={onSelectSoccer} />
       ))}
       {group.basketball.map(game => (
-        <BballRow key={game.id} game={game} onTap={() => onSelectBball(game, group.leagueId, yyyymmdd)} />
+        <BballRow key={game.id} game={game} leagueId={group.leagueId} yyyymmdd={yyyymmdd} onSelect={onSelectBball} />
       ))}
     </View>
   );
-}
+});
 
-function SoccerRow({ match, colors, onTap }: { match: SoccerMatch; colors: ReturnType<typeof useTheme>['colors']; onTap: () => void }) {
+const SoccerRow = React.memo(function SoccerRow({ match, colors, onSelect }: {
+  match: SoccerMatch;
+  colors: ReturnType<typeof useTheme>['colors'];
+  onSelect: (m: SoccerMatch) => void;
+}) {
+  const onTap = useCallback(() => onSelect(match), [onSelect, match]);
   const live = isLiveLike(match.status);
   const finished = match.status === 'ft' || match.status === 'et' || match.status === 'pens';
   const statusLabel = displayMinute(match) || (match.kickoff
@@ -1336,18 +1385,25 @@ function SoccerRow({ match, colors, onTap }: { match: SoccerMatch; colors: Retur
       watchScore={finished && match.watch_score != null ? match.watch_score : null}
       homeName={match.home.name} homeCrest={match.home.crest} homeScore={match.home.score} homePensScore={match.home.score_pens}
       awayName={match.away.name} awayCrest={match.away.crest} awayScore={match.away.score} awayPensScore={match.away.score_pens}
-      hasAlarm={false} onBellTap={() => {}} onRowTap={onTap} hideBell
+      hasAlarm={false} onBellTap={NOOP} onRowTap={onTap} hideBell
     />
   );
-}
+});
 
-function BballRow({ game, onTap }: { game: FeedBballGame; onTap: () => void }) {
+const BballRow = React.memo(function BballRow({ game, leagueId, yyyymmdd, onSelect }: {
+  game: FeedBballGame;
+  leagueId: string;
+  yyyymmdd: string;
+  onSelect: (game: FeedBballGame, leagueId: string, yyyymmdd: string) => void;
+}) {
+  const onTap = useCallback(() => onSelect(game, leagueId, yyyymmdd), [onSelect, game, leagueId, yyyymmdd]);
+  const { t } = useLanguage();
   const isLive = game.status === 'in';
   const isPost = game.status === 'post';
   let statusLabel = '';
   if (isLive && game.period && game.displayClock) statusLabel = `Q${game.period} ${game.displayClock}`;
-  else if (isLive) statusLabel = 'LIVE';
-  else if (isPost) statusLabel = 'Final';
+  else if (isLive) statusLabel = t('ux.row.live');
+  else if (isPost) statusLabel = t('ux.row.final');
   else if (game.kickoff) statusLabel = new Date(game.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   return (
@@ -1356,10 +1412,10 @@ function BballRow({ game, onTap }: { game: FeedBballGame; onTap: () => void }) {
       watchScore={isPost ? (game.watchScore ?? null) : null}
       homeName={game.homeTeam} homeCrest={game.homeLogo} homeScore={game.status !== 'pre' ? game.homeScore : null}
       awayName={game.awayTeam} awayCrest={game.awayLogo} awayScore={game.status !== 'pre' ? game.awayScore : null}
-      hasAlarm={false} onBellTap={() => {}} onRowTap={onTap} hideBell
+      hasAlarm={false} onBellTap={NOOP} onRowTap={onTap} hideBell
     />
   );
-}
+});
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 

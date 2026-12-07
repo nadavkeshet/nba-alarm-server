@@ -2,6 +2,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import type { AppColors } from '../../context/ThemeContext';
+import { useLanguage, type TFunc } from '../../context/LanguageContext';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { BasketballToggle } from '../basketball-toggle';
@@ -20,12 +21,13 @@ export function SoccerCriteriaEditor({
   onChangeConfig: (c: SoccerFollowConfig) => void;
   onChangeNotifyAtKickoff: (v: boolean) => void;
   colors: AppColors;
-  t: (k: string) => string;
+  t: TFunc;
 }) {
   // Football-themed toggle — green ⚽ instead of orange 🏀
   const FbToggle = (props: React.ComponentProps<typeof BasketballToggle>) =>
     <BasketballToggle {...props} emoji="⚽" />;
 
+  const { isHebrew } = useLanguage();
   const dr = config.drama_radar   ?? { enabled: true,  threshold: 7.0 };
   const ld = config.late_drama    ?? { enabled: false, max_diff: 1, last_minutes: 15 };
   const mm = config.match_moments ?? { enabled: false, kickoff: true, goals: true, halftime: true, second_half: true, red_cards: true, penalties: true, match_end: true, lineups: false, reminder_minutes: 0, alert_type: 'silent' as const };
@@ -45,7 +47,7 @@ export function SoccerCriteriaEditor({
   const drBandColor = dr.threshold >= 8 ? colors.orange : dr.threshold >= 5 ? colors.accentBlue : colors.textMuted;
   const card = { backgroundColor: colors.card, borderRadius: 10, borderWidth: 1 as const, borderColor: colors.border, padding: 12, marginBottom: 6 };
   const row  = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10 };
-  const lbl  = { fontSize: 10 as const, fontWeight: '800' as const, color: colors.textMuted, letterSpacing: 1.5, marginTop: 10, marginBottom: 2 } as const;
+  const lbl  = { fontSize: 10 as const, fontWeight: '800' as const, color: colors.textMuted, letterSpacing: isHebrew ? 0 : 1.5, marginTop: 10, marginBottom: 2 } as const;
   const pill = (active: boolean) => ({
     flex: 1 as const, paddingVertical: 9, borderRadius: 10, borderWidth: 1 as const,
     alignItems: 'center' as const,
@@ -106,7 +108,7 @@ export function SoccerCriteriaEditor({
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
               {[15, 30, 45].map(m => (
                 <TouchableOpacity key={m} style={pill(ld.last_minutes === m)} onPress={() => setLd({ ...ld, last_minutes: m })}>
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: ld.last_minutes === m ? '#fff' : colors.textMuted }}>Last {m}&apos;</Text>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: ld.last_minutes === m ? '#fff' : colors.textMuted }}>{t('ux.lastMin', m)}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -231,8 +233,8 @@ export function SoccerCriteriaEditor({
         <View style={row}>
           <Ionicons name="flag-outline" size={18} color={notifyAtKickoff ? colors.orange : colors.textMuted} style={{ width: 22 }} />
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>Notify at Kickoff</Text>
-            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>Also notify when the match starts</Text>
+            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}>{t('ux.fav.notifyKickoff')}</Text>
+            <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>{t('ux.fav.notifyKickoffSub')}</Text>
           </View>
           <FbToggle value={notifyAtKickoff} onValueChange={onChangeNotifyAtKickoff} />
         </View>

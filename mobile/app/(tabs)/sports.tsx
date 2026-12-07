@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -17,6 +18,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { CompactMatchRow } from '../../components/compact-match-row';
+import { SkeletonMatchList } from '../../components/skeleton-card';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
 import {
@@ -25,8 +27,10 @@ import {
   bballRows,
   fetchFeed,
   getWatchScores,
+  isFeedReachable,
   rangesTodayFirst,
   soccerNeedsLiveRefresh,
+  subscribeFeedReachable,
   keepWatchScores,
   latestBballGame,
   latestSoccerMatch,
@@ -47,7 +51,9 @@ import { MatchSummaryView } from '../../views/match-summary-view';
 import { BasketballSummaryView } from '../../views/basketball-summary-view';
 import { BasketballAlarmSheet } from '../../views/basketball-alarm-sheet';
 import { SoccerAlarmSheet } from '../../views/soccer-alarm-sheet';
-import { dateLabel, dateRange, localDateStr } from '../../utils/dates';
+import { dateLabel, dateRange, localDateStr, todayStr } from '../../utils/dates';
+import { useScrollToToday } from '../../hooks/use-scroll-to-today';
+import { OfflineStrip } from '../../components/offline-strip';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
@@ -73,6 +79,9 @@ interface DateGroup {
 // ── Main component ────────────────────────────────────────────────────────────
 
 const DAYS_BACK_INITIAL = 1;
+/** Pull-to-refresh keeps its spinner until the data is back, but no longer
+ *  than this; past it the thin bar at the top carries on alone. */
+const PULL_SPINNER_MAX_MS = 5000;
 const DAYS_FORWARD      = 7;
 const DAYS_BACK_LOAD    = 7;
 const MAX_DAYS_BACK     = 30;
@@ -305,7 +314,12 @@ export default function SportsScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    loadAllGames(daysBackRef.current, { silent: true }); // fire-and-forget
+    // The spinner stays until the load is done (it used to stop at once),
+    // capped so a slow source can't hold it.
+    await Promise.race([
+      loadAllGames(daysBackRef.current, { silent: true }).catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, PULL_SPINNER_MAX_MS)),
+    ]);
     setRefreshing(false);
   };
 
@@ -329,7 +343,11 @@ export default function SportsScreen() {
     };
   }, [loadAllGames]));
 
-  const toggleLeagueStar = async (leagueId: string) => {
+  // Stable callbacks, so the memoised day, league and row components below
+  // skip redrawing when something unrelated changes (opening a sheet, say).
+  const toggleLeagueStar = useCallback(async (leagueId: string) => {
+    // A light tick on every select / follow toggle, as elsewhere in the app.
+    Haptics.selectionAsync().catch(() => {});
     const isStarred = isLeagueFollowed(followStore, leagueId);
     if (isStarred) {
       await unfollowLeague(leagueId);
@@ -339,7 +357,21 @@ export default function SportsScreen() {
     }
     const updated = await getFollowStore();
     setFollowStore(updated);
-  };
+  }, [followStore]);
+  const feedReachable = useSyncExternalStore(subscribeFeedReachable, isFeedReachable);
+  // Open on today, not on the past days above it.
+  const { scrollRef, onScrollBeginDrag, onAnchorLayout } = useScrollToToday();
+  const today = todayStr();
+  const anchorDay = visibleGroups.find(g => g.yyyymmdd >= today)?.yyyymmdd;
+
+  const onSelectMatch = useCallback((m: SoccerMatch) => {
+    if (soccerMatchRoute(m) === 'alarm') setSelectedSoccerAlarm(m);
+    else setSelectedMatch(m);
+  }, []);
+  const onSelectBasketball = useCallback((game: BasketballGame, leagueId: string, yyyymmdd: string) => {
+    if (game.status === 'pre') setSelectedBballAlarm({ game, leagueId, yyyymmdd });
+    else setSelectedBball({ game, leagueId, yyyymmdd });
+  }, []);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
@@ -347,13 +379,12 @@ export default function SportsScreen() {
 
       {/* Sport filter pills */}
       <SportFilterPills value={sportFilter} onChange={handleFilterChange} />
+      <OfflineStrip visible={!feedReachable} />
       <RefreshBar visible={bgRefreshing} />
 
       {/* Content */}
       {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.orange} size="large" />
-        </View>
+        <SkeletonMatchList sections={3} />
       ) : visibleGroups.length === 0 ? (
         <View style={styles.centered}>
           <Text style={[styles.emptyText, { color: colors.textMuted }]}>
@@ -362,6 +393,8 @@ export default function SportsScreen() {
         </View>
       ) : (
         <ScrollView
+          ref={scrollRef}
+          onScrollBeginDrag={onScrollBeginDrag}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -392,29 +425,18 @@ export default function SportsScreen() {
           ) : null}
 
           {visibleGroups.map(dayGroup => (
-            <DateSection
-              key={dayGroup.yyyymmdd}
-              group={dayGroup}
-              sportFilter={sportFilter}
-              starredLeagues={followStore}
-              onToggleStar={toggleLeagueStar}
-              onSelectMatch={(m: SoccerMatch) => {
-                if (soccerMatchRoute(m) === 'alarm') {
-                  setSelectedSoccerAlarm(m);
-                } else {
-                  setSelectedMatch(m);
-                }
-              }}
-              onSelectBasketball={(game, leagueId) => {
-                if (game.status === 'pre') {
-                  setSelectedBballAlarm({ game, leagueId, yyyymmdd: dayGroup.yyyymmdd });
-                } else {
-                  setSelectedBball({ game, leagueId, yyyymmdd: dayGroup.yyyymmdd });
-                }
-              }}
-              colors={colors}
-              t={t}
-            />
+            <View key={dayGroup.yyyymmdd} onLayout={dayGroup.yyyymmdd === anchorDay ? onAnchorLayout : undefined}>
+              <DateSection
+                group={dayGroup}
+                sportFilter={sportFilter}
+                starredLeagues={followStore}
+                onToggleStar={toggleLeagueStar}
+                onSelectMatch={onSelectMatch}
+                onSelectBasketball={onSelectBasketball}
+                colors={colors}
+                t={t}
+              />
+            </View>
           ))}
           <View style={{ height: 32 }} />
         </ScrollView>
@@ -465,7 +487,9 @@ export default function SportsScreen() {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function DateSection({
+const NOOP = () => {};
+
+const DateSection = React.memo(function DateSection({
   group,
   sportFilter,
   starredLeagues: followStoreParam,
@@ -480,7 +504,7 @@ function DateSection({
   starredLeagues: FollowStore;
   onToggleStar: (id: string) => void;
   onSelectMatch: (m: SoccerMatch) => void;
-  onSelectBasketball: (game: BasketballGame, leagueId: string) => void;
+  onSelectBasketball: (game: BasketballGame, leagueId: string, yyyymmdd: string) => void;
   colors: ReturnType<typeof useTheme>['colors'];
   t: (k: string) => string;
 }) {
@@ -501,8 +525,9 @@ function DateSection({
         <LeagueSection
           key={lg.leagueId}
           group={lg}
+          yyyymmdd={group.yyyymmdd}
           isStarred={isLeagueFollowed(followStoreParam, lg.leagueId)}
-          onToggleStar={lg.sport === 'football' ? () => onToggleStar(lg.leagueId) : undefined}
+          onToggleStar={lg.sport === 'football' ? onToggleStar : undefined}
           onSelectMatch={onSelectMatch}
           onSelectBasketball={onSelectBasketball}
           colors={colors}
@@ -510,10 +535,11 @@ function DateSection({
       ))}
     </View>
   );
-}
+});
 
-function LeagueSection({
+const LeagueSection = React.memo(function LeagueSection({
   group,
+  yyyymmdd,
   isStarred,
   onToggleStar,
   onSelectMatch,
@@ -521,12 +547,14 @@ function LeagueSection({
   colors,
 }: {
   group: LeagueGroup;
+  yyyymmdd: string;
   isStarred: boolean;
-  onToggleStar?: () => void;
+  onToggleStar?: (leagueId: string) => void;
   onSelectMatch: (m: SoccerMatch) => void;
-  onSelectBasketball: (game: BasketballGame, leagueId: string) => void;
+  onSelectBasketball: (game: BasketballGame, leagueId: string, yyyymmdd: string) => void;
   colors: ReturnType<typeof useTheme>['colors'];
 }) {
+  const { t } = useLanguage();
   return (
     <View style={[styles.leagueSection, { backgroundColor: colors.card, borderColor: colors.border }]}>
       {/* League header */}
@@ -535,7 +563,14 @@ function LeagueSection({
           {group.sport === 'football' ? '⚽ ' : '🏀 '}{group.leagueLabel}
         </Text>
         {onToggleStar && (
-          <TouchableOpacity onPress={onToggleStar} hitSlop={8}>
+          <TouchableOpacity
+            onPress={() => onToggleStar(group.leagueId)}
+            // A 16 pt star: 16 each side makes it a 48 pt target.
+            hitSlop={16}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isStarred }}
+            accessibilityLabel={t(isStarred ? 'ux.a11y.unfollowLeague' : 'ux.a11y.followLeague', group.leagueLabel)}
+          >
             <Ionicons
               name={isStarred ? 'star' : 'star-outline'}
               size={16}
@@ -547,7 +582,7 @@ function LeagueSection({
 
       {/* Soccer rows */}
       {group.soccer.map(match => (
-        <SoccerRow key={match.id} match={match} colors={colors} onTap={() => onSelectMatch(match)} />
+        <SoccerRow key={match.id} match={match} colors={colors} onSelect={onSelectMatch} />
       ))}
 
       {/* Basketball rows */}
@@ -555,22 +590,25 @@ function LeagueSection({
         <BasketballRow
           key={game.id}
           game={game}
-          onTap={() => onSelectBasketball(game, group.leagueId)}
+          leagueId={group.leagueId}
+          yyyymmdd={yyyymmdd}
+          onSelect={onSelectBasketball}
         />
       ))}
     </View>
   );
-}
+});
 
-function SoccerRow({
+const SoccerRow = React.memo(function SoccerRow({
   match,
   colors,
-  onTap,
+  onSelect,
 }: {
   match: SoccerMatch;
   colors: ReturnType<typeof useTheme>['colors'];
-  onTap: () => void;
+  onSelect: (m: SoccerMatch) => void;
 }) {
+  const onTap = useCallback(() => onSelect(match), [onSelect, match]);
   const live = isLiveLike(match.status);
   const finished = match.status === 'ft' || match.status === 'et' || match.status === 'pens';
   const statusLabel = displayMinute(match) || (match.kickoff
@@ -593,28 +631,34 @@ function SoccerRow({
       awayPensScore={match.away.score_pens}
       hideBell
       hasAlarm={false}
-      onBellTap={() => {}}
+      onBellTap={NOOP}
       onRowTap={onTap}
     />
   );
-}
+});
 
-function BasketballRow({
+const BasketballRow = React.memo(function BasketballRow({
   game,
-  onTap,
+  leagueId,
+  yyyymmdd,
+  onSelect,
 }: {
   game: BasketballGame;
-  onTap?: () => void;
+  leagueId: string;
+  yyyymmdd: string;
+  onSelect: (game: BasketballGame, leagueId: string, yyyymmdd: string) => void;
 }) {
+  const onTap = useCallback(() => onSelect(game, leagueId, yyyymmdd), [onSelect, game, leagueId, yyyymmdd]);
+  const { t } = useLanguage();
   const isLive = game.status === 'in';
   const isPost = game.status === 'post';
   let statusLabel = '';
   if (isLive && game.period && game.displayClock) {
     statusLabel = `Q${game.period} ${game.displayClock}`;
   } else if (isLive) {
-    statusLabel = 'LIVE';
+    statusLabel = t('ux.row.live');
   } else if (isPost) {
-    statusLabel = 'Final';
+    statusLabel = t('ux.row.final');
   } else if (game.kickoff) {
     statusLabel = new Date(game.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
@@ -633,11 +677,11 @@ function BasketballRow({
       awayScore={game.status !== 'pre' ? game.awayScore : null}
       hideBell
       hasAlarm={false}
-      onBellTap={() => {}}
-      onRowTap={onTap ?? (() => {})}
+      onBellTap={NOOP}
+      onRowTap={onTap}
     />
   );
-}
+});
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 

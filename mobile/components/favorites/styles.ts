@@ -3,7 +3,9 @@ import type { AppColors } from '../../context/ThemeContext';
 import { StyleSheet } from 'react-native';
 import { tabHeaderTitle } from '../../constants/tokens';
 
-export const makeStyles = (C: AppColors) => StyleSheet.create({
+// Letter spacing and italics suit Latin capitals; in Hebrew they pull the
+// letters apart and slant them, so Hebrew drops both.
+export const makeStyles = (C: AppColors, isHebrew = false) => StyleSheet.create({
   container: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   headerTitle: tabHeaderTitle,
@@ -12,7 +14,7 @@ export const makeStyles = (C: AppColors) => StyleSheet.create({
     backgroundColor: C.card, borderRadius: 16,
     borderWidth: 1, borderColor: C.border, padding: 16,
   },
-  sectionTitle: { fontSize: 11, fontWeight: '800', color: C.textMuted, letterSpacing: 2, marginBottom: 4 },
+  sectionTitle: { fontSize: 11, fontWeight: '800', color: C.textMuted, letterSpacing: isHebrew ? 0 : 2, marginBottom: 4 },
   sectionDesc:  { fontSize: 12, color: C.textMuted, lineHeight: 17, marginBottom: 14 },
   addRowBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
@@ -36,7 +38,7 @@ export const makeStyles = (C: AppColors) => StyleSheet.create({
   favName: { fontSize: 15, fontWeight: '800', color: C.textPrimary, flex: 1 },
   favRow:  { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.borderMuted },
   removeText: { fontSize: 13, fontWeight: '600', color: C.red },
-  inputLabel: { fontSize: 10, fontWeight: '800', color: C.textMuted, letterSpacing: 1.5, marginBottom: 0, marginTop: 10 },
+  inputLabel: { fontSize: 10, fontWeight: '800', color: C.textMuted, letterSpacing: isHebrew ? 0 : 1.5, marginBottom: 0, marginTop: 10 },
   noCondRow:  { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10, marginBottom: 4 },
   noCondSub:  { fontSize: 11, color: C.textMuted, marginTop: 2, lineHeight: 15 },
   sliderRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
@@ -57,6 +59,9 @@ export const makeStyles = (C: AppColors) => StyleSheet.create({
     borderWidth: 1, borderColor: C.blue,
   },
   updateBtnText: { color: C.accentBlue, fontWeight: '800', fontSize: 13 },
+  // Unsaved changes on the card.
+  updateBtnDirty:     { backgroundColor: 'rgba(255,107,0,0.15)', borderColor: C.orange },
+  updateBtnTextDirty: { color: C.orange },
   savedBtnText:  { color: C.liveGreen },
   removeBtn:     { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(201,8,42,0.15)', borderRadius: 8 },
   removeBtnText: { color: C.red, fontSize: 12, fontWeight: '700' },
@@ -69,7 +74,7 @@ export const makeStyles = (C: AppColors) => StyleSheet.create({
   rowLabel:      { fontSize: 14, color: C.textPrimary, fontWeight: '600' },
   rowSub:        { fontSize: 12, color: C.textMuted, marginTop: 2 },
   statusDot:     { width: 10, height: 10, borderRadius: 5 },
-  emptyHint:     { color: C.textMuted, fontSize: 13, fontStyle: 'italic', paddingVertical: 6 },
+  emptyHint:     { color: C.textMuted, fontSize: 13, fontStyle: isHebrew ? 'normal' : 'italic', paddingVertical: 6 },
   soundRow: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     paddingVertical: 11, paddingHorizontal: 6,
@@ -184,12 +189,6 @@ export const makeStyles = (C: AppColors) => StyleSheet.create({
     borderWidth: 1, marginRight: 4,
   },
   alertTypePillText: { fontSize: 13 },
-  infoOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 32 },
-  infoBox:     { width: '100%', backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.border, padding: 28, alignItems: 'center' },
-  infoTitle:   { fontSize: 20, fontWeight: '900', color: C.textPrimary, letterSpacing: 0.5, marginBottom: 10 },
-  infoMessage: { fontSize: 14, color: C.textMuted, textAlign: 'center', lineHeight: 20, marginBottom: 28 },
-  infoOkBtn:   { width: '100%', paddingVertical: 14, borderRadius: 12, backgroundColor: 'rgba(255,107,0,0.15)', borderWidth: 1, borderColor: 'rgba(255,107,0,0.4)', alignItems: 'center' },
-  infoOkText:  { color: C.orange, fontWeight: '800', fontSize: 15 },
 });
 
 
