@@ -55,6 +55,14 @@ pytest                                                              # Tests
 
 Production uses `Procfile`: `uvicorn main:app --host 0.0.0.0 --port $PORT`
 
+## Claude Code guardrails
+
+- **Alarm-path guard** (`.claude/hooks/protect-alarm-path.mjs`, wired in `.claude/settings.json`): a PreToolUse hook that asks the user before any edit, write or shell command changes `mobile/firebaseMessaging.js`, `mobile/alarmSoundHandler.ts`, `mobile/hooks/use-alarm-startup.ts`, `mobile/plugins/` or `mobile/android/`. A bug there silently stops alarms on locked or killed phones, and plugin changes need a store build. If the guard asks, explain why the change is needed; after it, test on a real phone (locked, and app swiped away).
+- Tests: `node --test .claude/hooks/protect-alarm-path.test.mjs` (also in CI, `claude-hooks.yml`).
+- **Skills** (`.claude/skills/`):
+  - `missed-alarm`: runbook for "the alarm didn't ring": past root causes, code path per feature, read-only SQL, log lines, the broken-link checklist.
+  - `ota-release`: Android OTA with a native-compatibility pre-flight (`scripts/ota-check.mjs`), staging first, `-p android` always, rollback command ready.
+
 ## Key Implementation Details
 
 - **`mobile/config.ts`** sets `SERVER_URL` (local, dev or production).
