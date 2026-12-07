@@ -1,7 +1,7 @@
-name: Claude Code hooks
+name: Claude Code config
 
-# Tests the repo's Claude Code guardrails (.claude/hooks), so a change to a
-# guard can't quietly turn it off. Plain Node, no dependencies.
+# Tests the repo's Claude Code guardrails and skill scripts (.claude/), so a
+# change can't quietly turn a guard off. Plain Node, no dependencies.
 on:
   push:
     paths:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   test:
-    name: Hook tests
+    name: Hooks and skill scripts
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -29,3 +29,6 @@ jobs:
 
       - name: Alarm-path guard tests
         run: node --test .claude/hooks/protect-alarm-path.test.mjs
+
+      - name: Skill scripts parse
+        run: node --check .claude/skills/ota-release/scripts/ota-check.mjs
