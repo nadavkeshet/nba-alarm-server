@@ -1,0 +1,31 @@
+name: Claude Code hooks
+
+# Tests the repo's Claude Code guardrails (.claude/hooks), so a change to a
+# guard can't quietly turn it off. Plain Node, no dependencies.
+on:
+  push:
+    paths:
+      - ".claude/**"
+      - ".github/workflows/claude-hooks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Hook tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Settings file is valid JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('.claude/settings.json','utf8'))"
+
+      - name: Alarm-path guard tests
+        run: node --test .claude/hooks/protect-alarm-path.test.mjs
