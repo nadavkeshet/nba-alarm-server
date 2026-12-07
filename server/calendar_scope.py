@@ -107,12 +107,12 @@ def _feed_fetch(sport: str, slug: str, date_iso: str) -> list[dict]:
     """Fetch one (league, day) through the app's `/feed` cache layer, which uses
     the SAME standard BSD-primary → 365-fallback cascade as the rest of the app
     and reuses the prewarmed/already-downloaded matches (+ an empty-date memo
-    that skips confirmed-empty days). Lazy `import main` to avoid a load-time
-    circular import (main imports calendar_scope lazily inside its route)."""
-    import main
+    that skips confirmed-empty days). Imported lazily: routers/calendar.py
+    imports this module, and the feed router loads the whole data stack."""
+    from routers import feed
     if sport == "soccer":
-        return main._feed_soccer(slug, date_iso, None) or []
-    return main._feed_basketball(slug, date_iso, None) or []
+        return feed._feed_soccer(slug, date_iso, None) or []
+    return feed._feed_basketball(slug, date_iso, None) or []
 
 
 def _fetch_window(sport: str, slug: str) -> list[dict]:

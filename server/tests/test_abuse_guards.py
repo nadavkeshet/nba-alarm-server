@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 import main
 import monitor
+from routers import testing
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
 
@@ -25,18 +26,18 @@ SERVER_DIR = Path(__file__).resolve().parent.parent
 @pytest.fixture
 def client(monkeypatch):
     sent: list[str] = []
-    monkeypatch.setattr(main, "_send_push_notification",
+    monkeypatch.setattr(testing, "_send_push_notification",
                         lambda push_token, **kw: sent.append(push_token))
-    monkeypatch.setattr(main, "_get_user_language_from_db", lambda token: "en")
-    monkeypatch.setattr(main, "start_player_monitoring_job",
+    monkeypatch.setattr(testing, "_get_user_language_from_db", lambda token: "en")
+    monkeypatch.setattr(testing, "start_player_monitoring_job",
                         lambda **kw: sent.append(kw["push_token"]))
-    main._test_push_last.clear()
-    main._test_push_recent.clear()
+    testing._test_push_last.clear()
+    testing._test_push_recent.clear()
     c = TestClient(main.app)
     c.sent = sent
     yield c
-    main._test_push_last.clear()
-    main._test_push_recent.clear()
+    testing._test_push_last.clear()
+    testing._test_push_recent.clear()
 
 
 def _test_alarm(client, token):
@@ -51,13 +52,13 @@ def test_test_alarm_once_per_token_within_cooldown(client):
 
 
 def test_test_alarm_allowed_again_after_cooldown(client, monkeypatch):
-    monkeypatch.setattr(main, "_TEST_PUSH_COOLDOWN", 0)
+    monkeypatch.setattr(testing, "_TEST_PUSH_COOLDOWN", 0)
     assert _test_alarm(client, "tok-a").status_code == 200
     assert _test_alarm(client, "tok-a").status_code == 200
 
 
 def test_global_cap_per_minute(client, monkeypatch):
-    monkeypatch.setattr(main, "_TEST_PUSH_MAX_PER_MIN", 2)
+    monkeypatch.setattr(testing, "_TEST_PUSH_MAX_PER_MIN", 2)
     assert _test_alarm(client, "tok-1").status_code == 200
     assert _test_alarm(client, "tok-2").status_code == 200
     assert _test_alarm(client, "tok-3").status_code == 429

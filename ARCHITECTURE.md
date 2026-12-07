@@ -53,10 +53,11 @@ Startup, in order:
 
 | Module | Responsibility |
 |---|---|
-| `main.py` | App, startup, the alarm poller, the basketball radar's user feed, and the endpoints not yet moved to `routers/` (settings, feed, games, football data, calendar, Watch Score) |
-| `routers/` | Endpoint groups: football favorites, football alarms, pause/resume, admin, health. `main.py` includes each one where its section used to be, so the route order never changes |
+| `main.py` | The app and its startup (`lifespan`): schema, caches, the monitors and the alarm poller |
+| `routers/` | All endpoints, one module per area: basketball alarms, settings, feed and games, basketball and football data, football alarms and favorites, calendar, Watch Score, search, Active screen, pause/resume, test pushes, admin, health. `main.py` includes them in the order the routes were first registered, so the route table never changes |
+| `alarm_poller.py` | One-shot basketball alarms: the async poller that checks each active alarm and fires it |
 | `db.py` | Engine, all ORM models, schema setup. Callers read `db.engine` at call time, so tests can swap in a throwaway database |
-| `store.py` | Database helpers that run outside requests: the callbacks `monitor.py` uses, token migration, startup cleanup |
+| `store.py` | Database helpers that run outside requests: the callbacks `monitor.py` uses (including every user's radar settings), token migration, startup cleanup |
 | `basketball_leagues.py` | Which league a team or alarm belongs to, league list parsing, game-id translation |
 | `monitor.py` | Basketball radar (favorites, global radar, historical mode), `_fire_once` dedup, FCM sending |
 | `soccer_monitor.py` | Football radar: drama, match moments, favorites, competitions, historic moments |

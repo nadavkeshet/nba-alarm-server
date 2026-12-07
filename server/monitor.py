@@ -1374,6 +1374,15 @@ def _has_passive_monitoring(users: list[dict]) -> bool:
     return False
 
 
+def _ensure_radar_running() -> None:
+    """Start the basketball radar thread unless it is already running.
+
+    start_radar_job checks a lock and returns at once if a radar loop is
+    alive, so this is safe to call from every request that may need it.
+    """
+    threading.Thread(target=start_radar_job, daemon=True).start()
+
+
 def start_radar_job() -> None:
     """
     Continuous background radar — one instance at a time, all users.
