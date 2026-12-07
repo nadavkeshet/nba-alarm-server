@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
 # ONE shared, bounded pool for match-detail fan-out (BSD: 3 calls, 365: 2).
 # A per-request pool spawned 3-5 fresh threads on every Match Summary open, so a
 # burst of users opening sheets multiplied threads on top of the request pool
-# (the same explosion that _FEED_POOL/_WATCH_POOL in main.py were created to fix).
+# (the same explosion that _FEED_POOL/_WATCH_POOL in routers/feed.py were created to fix).
 # All submitted tasks are leaf HTTP calls (no re-submission to this pool), so a
 # bounded shared pool can't deadlock. Results are always gathered inside the
 # `with nullcontext(_DETAIL_POOL)` block, so the pool is reused, never shut down.

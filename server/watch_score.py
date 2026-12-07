@@ -613,7 +613,7 @@ def calculate_watch_score(game_id: str | int, league: str = "nba") -> WatchScore
 _PORTLAND_TEAM_ID = "1324"
 _DENI_NAME_PATTERNS = ("deni avdija", "avdija")
 _AVDIJA_BOOST_MAX = 2.5
-# 365scores boxscore stats column order — must match server/main.py.
+# 365scores boxscore stats column order — must match routers/basketball.py (/game-summary).
 _AVDIJA_STAT_NAMES = ["MIN", "FG", "3PT", "FT", "REB", "AST",
                       "STL", "BLK", "TO", "PF", "PTS", "3PM"]
 

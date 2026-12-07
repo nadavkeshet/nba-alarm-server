@@ -1,8 +1,8 @@
 """Database helpers that live outside the request handlers.
 
-- Callbacks monitor.py uses to reach the database: alarm deactivation,
-  dead-token cleanup, notification history, the user's language and the
-  fired-alert dedup log. main.py wires them in with register_db_*(), so
+- Callbacks monitor.py uses to reach the database: every user's radar
+  settings, alarm deactivation, dead-token cleanup, notification history,
+  the user's language and the fired-alert dedup log. main.py wires them in with register_db_*(), so
   monitor.py never imports main.
 - Token migration for /register-token, and the startup cleanup.
 
@@ -17,9 +17,12 @@ from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 
 import db
+import team_names_he
+from basketball_leagues import _split_leagues
 from db import (
     Alarm,
     CalendarSubscriptionDB,
+    FavoriteLeagueDB,
     FavoritePlayerDB,
     FavoriteTeamDB,
     FiredAlertDB,
@@ -31,6 +34,124 @@ from monitor import _alert_day, hydrate_fired_alerts
 
 
 log = logging.getLogger("nba_monitor")
+
+
+def _get_all_users_for_radar() -> list[dict]:
+    """
+    Return [{token, channel, prefs}] for every user that has any favorites
+    or passive monitoring configured.  Called by the radar on every tick.
+
+    Uses 3 bulk queries + Python grouping — never opens more than 1 DB session.
+    """
+    if db.engine is None:
+        return []
+    try:
+        with Session(db.engine) as session:
+            all_players: list[FavoritePlayerDB]  = session.query(FavoritePlayerDB).all()
+            all_teams:   list[FavoriteTeamDB]    = session.query(FavoriteTeamDB).all()
+            all_leagues: list[FavoriteLeagueDB]  = session.query(FavoriteLeagueDB).all()
+            all_prefs:   list[UserPreferenceDB]  = session.query(UserPreferenceDB).all()
+
+        # Group by token in Python — no extra DB round-trips
+        players_by_token: dict[str, list] = {}
+        for p in all_players:
+            players_by_token.setdefault(p.user_token, []).append(p)
+
+        teams_by_token: dict[str, list] = {}
+        for t in all_teams:
+            teams_by_token.setdefault(t.user_token, []).append(t)
+
+        leagues_by_token: dict[str, list] = {}
+        for lg in all_leagues:
+            leagues_by_token.setdefault(lg.user_token, []).append(lg)
+
+        prefs_by_token: dict[str, UserPreferenceDB] = {p.user_token: p for p in all_prefs}
+
+        all_tokens = set(players_by_token) | set(teams_by_token) | set(leagues_by_token) | set(prefs_by_token)
+
+        users: list[dict] = []
+        for token in all_tokens:
+            players = players_by_token.get(token, [])
+            teams   = teams_by_token.get(token, [])
+            leagues = leagues_by_token.get(token, [])
+            pref    = prefs_by_token.get(token)
+
+            # Paused favorites (the ON/OFF switch in the app) are left out, as
+            # paused leagues are below: the radar treats them as non-favorites.
+            fav_players = {
+                p.target_id: {
+                    "name":        p.target_name or "",
+                    "league":       (p.league or "nba"),
+                    "total_pts":   p.total_pts,
+                    "early_pts_q": p.early_pts_q,
+                    "early_pts":   p.early_pts,
+                    "td_watch":       bool(p.td_watch),
+                    "alert_type":     p.alert_type or "silent",
+                    "broadcast_only": getattr(p, 'broadcast_only', False),
+                }
+                for p in players if not getattr(p, 'paused', False)
+            }
+            fav_teams = [
+                team_names_he.with_team_name_he({
+                    "team_id":        t.team_id,
+                    "team_name":      t.team_name or "",
+                    "league":         (t.league or "nba"),
+                    "max_diff":       t.score_gap or 5,
+                    "start_quarter":  t.start_quarter or 4,
+                    "alert_type":     t.alert_type or "silent",
+                    "broadcast_only":  getattr(t, 'broadcast_only', False),
+                    "notify_at_start": getattr(t, 'notify_at_start', False),
+                })
+                for t in teams if not getattr(t, 'paused', False)
+            ]
+            fav_leagues = [
+                {
+                    "league":          lg.league,
+                    "max_diff":        lg.score_gap or 5,
+                    "start_quarter":   lg.start_quarter or 4,
+                    "alert_type":      lg.alert_type or "silent",
+                    "notify_at_start": getattr(lg, 'notify_at_start', False),
+                    "paused":          getattr(lg, 'paused', False),
+                }
+                for lg in leagues if not getattr(lg, 'paused', False)
+            ]
+            radar_cfg = {
+                "enabled":       pref.radar_enabled       if pref else False,
+                "max_diff":      pref.radar_gap           if pref else 5,
+                "start_quarter": pref.radar_start_q       if pref else 4,
+                "alert_type":    pref.alert_type          if pref else "silent",
+                "leagues":       _split_leagues(pref.radar_leagues if pref else None),
+            }
+            hist_cfg = {
+                "enabled":    pref.historical_mode_enabled if pref else False,
+                "alert_type": pref.hist_alert_type         if pref else "silent",
+                "categories": {
+                    "scoring_40_half":    pref.hist_scoring_40_half if pref else False,
+                    "threes_11":          pref.hist_threes_11       if pref else False,
+                    "quad_double_threat": pref.hist_quad_double     if pref else False,
+                },
+            }
+
+            # Sound channel: read from DB per user
+            channel = pref.sound_channel if pref and hasattr(pref, 'sound_channel') and pref.sound_channel else "classic_alarm"
+            lang = pref.language if pref and hasattr(pref, 'language') and pref.language else "en"
+
+            users.append({
+                "token":   token,
+                "channel": channel,
+                "language": lang,
+                "prefs": {
+                    "FavoritePlayers": fav_players,
+                    "FavoriteTeams":   fav_teams,
+                    "FavoriteLeagues": fav_leagues,
+                    "GlobalGameRadar": radar_cfg,
+                    "HistoricalMode":  hist_cfg,
+                },
+            })
+        return users
+    except Exception as exc:
+        log.error("_get_all_users_for_radar failed: %s", exc)
+        return []
 
 
 def _deactivate_db_alarm(target_id: str) -> None:

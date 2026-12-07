@@ -35,7 +35,7 @@ Ask only for what is missing:
 
 | Feature | Stored in | Evaluated by | Cadence and gotchas |
 |---|---|---|---|
-| One-shot basketball alarm | `alarms` | `main._alarm_poller` → `_check_and_fire` | 60 s while any alarm is active. Otherwise it sleeps until 2 min before the next game (1 min–1 h), or 6 h with no games. `game_id` is resolved by `_resolve_monitor_game_id` (`s365-` stripped, `bsd-` resolved by name). Deactivated after firing. |
+| One-shot basketball alarm | `alarms` | `alarm_poller._alarm_poller` → `_check_and_fire` | 60 s while any alarm is active. Otherwise it sleeps until 2 min before the next game (1 min–1 h), or 6 h with no games. `game_id` is resolved by `_resolve_monitor_game_id` (`s365-` stripped, `bsd-` resolved by name). Deactivated after firing. |
 | Basketball favorites, radar, historical | `favorites`, `favorite_teams`, `favorite_leagues`, `user_preferences` | radar thread in `monitor.py` | Dedup via `_fire_once`, keyed by alert day (`_alert_day`, UTC−8) + token + alert. The thread **stops** when no user has passive monitoring, and `_ensure_radar_running()` restarts it. |
 | Football alarms and follows | `soccer_alarms`, `soccer_favorite_*`, `soccer_historic_prefs` | `soccer_monitor._radar_loop` | 25 s poll, plus a wake from the BSD WebSocket. |
 | Delivery (all) | `notification_history` (on success) | `monitor._send_push_notification` | A data-only FCM message. `UnregisteredError` invalidates the token and deactivates its alarms. |
@@ -91,7 +91,7 @@ confirmed and what is inferred. If there are no logs, say it is unconfirmed.
 ## Step 5: Fix
 
 1. Write a failing test that reproduces the cause in `server/tests/`. Patterns:
-   - `test_alarm_poller.py` monkeypatches `main._poller_sleep` to stop after one cycle.
+   - `test_alarm_poller.py` monkeypatches `alarm_poller._poller_sleep` to stop after one cycle.
    - `test_soccer_tick_without_alarms.py` runs `_tick` against an empty table.
 2. Fix it in a branch. Run `ruff check .` and `pytest` in `server/`.
 3. Open a PR. The user merges; merging to `master` deploys production.

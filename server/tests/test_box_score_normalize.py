@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import main
+from routers import basketball
 
 
 def _raw(**over):
@@ -33,7 +33,7 @@ def _raw(**over):
 
 
 def test_normalize_keeps_fg_3p_plusminus():
-    out = main._normalize_bsd_player(_raw())
+    out = basketball._normalize_bsd_player(_raw())
     # the previously-dropped fields
     assert out["field_goals_made"] == 6
     assert out["field_goals_attempted"] == 21
@@ -45,14 +45,14 @@ def test_normalize_keeps_fg_3p_plusminus():
 
 
 def test_normalize_still_maps_basics():
-    out = main._normalize_bsd_player(_raw())
+    out = basketball._normalize_bsd_player(_raw())
     assert out["PTS"] == 26 and out["REB"] == 12 and out["AST"] == 2
     assert out["player_name"] == "Victor Wembanyama"
     assert out["minutes"] == "37"  # float → int string, unchanged behavior
 
 
 def test_normalize_missing_shooting_is_none_not_crash():
-    out = main._normalize_bsd_player({"name": "X", "player_id": 9, "points": 0})
+    out = basketball._normalize_bsd_player({"name": "X", "player_id": 9, "points": 0})
     assert out["field_goals_made"] is None
     assert out["plus_minus"] is None
     assert out["PTS"] == 0

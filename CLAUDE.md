@@ -16,8 +16,9 @@ See `ARCHITECTURE.md` for the full picture.
 
 - **`mobile/`** — Expo/React Native app (TypeScript, version 2.0.0). Expo Router tabs in `app/(tabs)/` (Feed, Sports, Active; Favorites and Settings open from the drawer). React Context for theme and language, AsyncStorage for persistence, `services/api.ts` for every server call.
 - **`server/`** — FastAPI backend (Python 3.12).
-  - `main.py`: app, startup (`lifespan`), alarm poller, and the endpoints not yet in `routers/`.
-  - `routers/`: endpoint groups, included by `main.py` in their original route order.
+  - `main.py`: the app and its startup (`lifespan`), which starts the monitors and the poller.
+  - `routers/`: all endpoints, one module per area, included by `main.py` in their original route order.
+  - `alarm_poller.py`: the one-shot basketball alarm poller.
   - `db.py`: engine, ORM models, schema setup. Read `db.engine` at call time (tests swap it).
   - `store.py`: DB callbacks for `monitor.py`, token migration, startup cleanup.
   - `monitor.py`: basketball radar, `_fire_once` dedup, FCM sending. `soccer_monitor.py`: football radar.
@@ -28,7 +29,7 @@ See `ARCHITECTURE.md` for the full picture.
 **Notification flow:** monitors poll BSD / 365scores (plus the BSD WebSocket for live football) -> dedup check (`_fire_once`, memory + `fired_alerts` table) -> data-only FCM message -> the app builds the notification with Notifee on the alarm channel, which a native module patches to the alarm audio stream -> Expo plugins add full-screen intent and screen wake.
 
 **Monitoring loops** (all in the one server process; run a single uvicorn worker or alerts double-fire):
-1. Alarm poller — asyncio task in `main.py`, one-shot basketball alarms, every 60 s.
+1. Alarm poller — asyncio task in `alarm_poller.py` (started by `main.py`), one-shot basketball alarms, every 60 s.
 2. Basketball radar — thread in `monitor.py`, favorites, global radar, historical mode.
 3. Football radar — thread in `soccer_monitor.py`, football alarms and favorites.
 

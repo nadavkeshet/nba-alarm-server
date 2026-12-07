@@ -12,19 +12,19 @@ import calendar_scope as cs
 import soccer_source
 import basketball_source
 import db
-import main
+from routers import feed
 
 
 @pytest.fixture(autouse=True)
 def _route_feed_to_sources(monkeypatch):
-    """calendar_scope fetches through main._feed_soccer/_feed_basketball (the
+    """calendar_scope fetches through routers.feed._feed_soccer/_feed_basketball (the
     /feed cache layer). For tests, route those straight to the source functions
     the individual tests monkeypatch — bypassing the real feed cache and keeping
     every existing `monkeypatch.setattr(soccer_source, "get_soccer_matches", ...)`
     valid. Attribute lookup at call time picks up each test's fake."""
-    monkeypatch.setattr(main, "_feed_soccer",
+    monkeypatch.setattr(feed, "_feed_soccer",
                         lambda lg, d, tz=None: soccer_source.get_soccer_matches(lg, date_iso=d))
-    monkeypatch.setattr(main, "_feed_basketball",
+    monkeypatch.setattr(feed, "_feed_basketball",
                         lambda lg, d, tz=None: basketball_source.get_basketball_games(lg, date_iso=d))
 
 
@@ -173,12 +173,12 @@ def test_favorites_scope(monkeypatch):
     d = cs._window_dates()[10]  # an in-window date
 
     with Session(eng) as s:
-        s.add(main.SoccerFavoriteTeamDB(
+        s.add(db.SoccerFavoriteTeamDB(
             user_token="tok", team_id="club1", alt_team_ids="club2",
             competitions="premier_league",
         ))
-        s.add(main.FavoriteLeagueDB(user_token="tok", league="nba"))
-        s.add(main.SoccerFavoritePlayerDB(
+        s.add(db.FavoriteLeagueDB(user_token="tok", league="nba"))
+        s.add(db.SoccerFavoritePlayerDB(
             user_token="tok", player_id="p1", team_id="club3", alt_team_ids="nat3",
         ))
         s.commit()
@@ -222,7 +222,7 @@ def test_favorites_scope(monkeypatch):
 def test_favorites_excludes_players_when_flag_off(monkeypatch):
     eng = _seed_engine()
     with Session(eng) as s:
-        s.add(main.SoccerFavoritePlayerDB(
+        s.add(db.SoccerFavoritePlayerDB(
             user_token="tok", player_id="p1", team_id="club9", alt_team_ids="nat9",
         ))
         s.commit()

@@ -107,7 +107,7 @@ _ALLSCORES_CACHE_MAX = 40  # full-day payloads are large; cap memory footprint
 
 
 def _allscores_ttl(start: str) -> float:
-    """Date-aware TTL (seconds), mirroring main.py's `_feed_ttl`: live (today)
+    """Date-aware TTL (seconds), mirroring routers/feed.py's `_feed_ttl`: live (today)
     data is volatile, past results are static, future fixtures rarely move."""
     try:
         d = date(*(int(p) for p in reversed(start.split("/"))))  # DD/MM/YYYY

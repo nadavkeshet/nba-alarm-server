@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 import db
-import main
+import alarm_poller
+from routers import alarms
 import monitor
 import score365_adapter as s365
 
@@ -57,19 +58,19 @@ def world(monkeypatch):
                            poolclass=StaticPool)
     db._Base.metadata.create_all(engine)
     monkeypatch.setattr(db, "engine", engine)
-    for mod in (main, monitor, s365):
+    for mod in (alarm_poller, monitor, s365):
         monkeypatch.setattr(mod, "datetime", _Clock)
     monkeypatch.setattr(monitor, "_FIRED_ALERTS", set())
     monkeypatch.setattr(monitor, "_DB_CHECK_FIRED_FN", None)
     monkeypatch.setattr(monitor, "_DB_PERSIST_FIRED_FN", None)
     monkeypatch.setattr(monitor, "_games_cache", [])
     monkeypatch.setattr(monitor, "_check_game_schema", lambda events: None)
-    monkeypatch.setattr(main, "start_radar_job", lambda: None)
-    monkeypatch.setattr(main, "next_game_start", lambda leagues=None: None)
+    monkeypatch.setattr(monitor, "start_radar_job", lambda: None)
+    monkeypatch.setattr(alarm_poller, "next_game_start", lambda leagues=None: None)
 
     pushes, windows, sleeps, summaries = [], {}, [], {}
-    monkeypatch.setattr(main, "_send_push_notification", lambda **kw: pushes.append(kw))
-    monkeypatch.setattr(main, "_fetch_game_summary", summaries.get)
+    monkeypatch.setattr(alarm_poller, "_send_push_notification", lambda **kw: pushes.append(kw))
+    monkeypatch.setattr(alarm_poller, "_fetch_game_summary", summaries.get)
     monkeypatch.setattr(s365, "_fetch_competition_window",
                         lambda cid: list(windows.get(cid, [])))
 
@@ -77,20 +78,20 @@ def world(monkeypatch):
         sleeps.append(seconds)
         raise _StopPoller
 
-    monkeypatch.setattr(main, "_poller_sleep", stop_after_cycle)
+    monkeypatch.setattr(alarm_poller, "_poller_sleep", stop_after_cycle)
 
     def now(iso):
         _Clock.frozen = datetime.fromisoformat(iso).replace(tzinfo=UTC)
         monkeypatch.setattr(monitor, "_games_cache", [])
 
     def arm(gid, day, *, max_diff=5, start_quarter=4, league="nba", token="tok"):
-        asyncio.run(main.start_alarm(main.AlarmRequest(
+        asyncio.run(alarms.start_alarm(alarms.AlarmRequest(
             game_id=f"s365-{gid}", game_name="A at B", max_diff=max_diff,
             start_quarter=start_quarter, push_token=token, league=league,
             game_date=day)))
 
     def arm_player(gid, day, *, condition="pts_goal", pts=30, token="tok"):
-        asyncio.run(main.start_player_alarm(main.PlayerAlarmRequest(
+        asyncio.run(alarms.start_player_alarm(alarms.PlayerAlarmRequest(
             game_id=f"s365-{gid}", game_name="A at B", player_id="P1",
             player_name="Player", push_token=token, condition=condition,
             pts_threshold=pts, league="nba", game_date=day)))
@@ -105,11 +106,11 @@ def world(monkeypatch):
 
     def poll():
         with pytest.raises(_StopPoller):
-            asyncio.run(main._alarm_poller())
+            asyncio.run(alarm_poller._alarm_poller())
 
     def active():
         with Session(engine) as session:
-            return session.query(main.Alarm).filter(main.Alarm.is_active.is_(True)).count()
+            return session.query(db.Alarm).filter(db.Alarm.is_active.is_(True)).count()
 
     return SimpleNamespace(now=now, arm=arm, arm_player=arm_player, stats=stats,
                            poll=poll, active=active, pushes=pushes,

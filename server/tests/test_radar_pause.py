@@ -1,7 +1,7 @@
 """Pausing a favorite player or team stops its radar alerts.
 
 The ON/OFF switch on each favorite in the app sets `paused` in the DB. The
-radar's user loader (`main._get_all_users_for_radar`) used to ignore it, so a
+radar's user loader (`store._get_all_users_for_radar`) used to ignore it, so a
 paused favorite kept alerting. Paused rows are now left out, the same way paused
 followed leagues and paused soccer favorites already are: a paused favorite
 behaves as if it were not a favorite at all.
@@ -13,7 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 import db as db_module
-import main
+import store
 import monitor
 
 TOKEN = "tokenA-1234567890"
@@ -53,14 +53,14 @@ def db(monkeypatch):
 
     def add_team(paused: bool, team_id: str = TEAM_ID) -> None:
         with Session(engine) as session:
-            session.add(main.FavoriteTeamDB(
+            session.add(db_module.FavoriteTeamDB(
                 user_token=TOKEN, team_id=team_id, team_name="Portland", league="nba",
                 score_gap=5, start_quarter=4, alert_type="alarm", paused=paused))
             session.commit()
 
     def add_player(paused: bool, player_id: str = PLAYER_ID) -> None:
         with Session(engine) as session:
-            session.add(main.FavoritePlayerDB(
+            session.add(db_module.FavoritePlayerDB(
                 user_token=TOKEN, target_id=player_id, target_name="Star Guard",
                 league="nba", total_pts=20, alert_type="alarm", paused=paused))
             session.commit()
@@ -69,7 +69,7 @@ def db(monkeypatch):
 
 
 def _prefs() -> dict:
-    users = {u["token"]: u for u in main._get_all_users_for_radar()}
+    users = {u["token"]: u for u in store._get_all_users_for_radar()}
     return users[TOKEN]["prefs"]
 
 
