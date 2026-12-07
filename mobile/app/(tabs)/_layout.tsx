@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs, useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
-import { Dimensions, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Dimensions, Easing as RNEasing, StyleSheet, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, {
+  interpolateColor,
+  useDerivedValue,
   useSharedValue,
   useAnimatedStyle,
   withSpring,
@@ -12,6 +14,7 @@ import Animated, {
   withTiming,
   Easing,
 } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 
 export const unstable_settings = { initialRouteName: 'feed' };
 
@@ -30,6 +33,9 @@ const TAB_BAR_H  = 68;
 const TAB_BAR_MX = 12;   // marginHorizontal
 const N_TABS     = 3;
 const PILL_PAD   = 5;    // gap between indicator pill and tab bar edges
+// One duration for the pill's slide and the screens' cross-fade, so the bar
+// and the content move together.
+const TAB_SWITCH_MS = 180;
 
 const VISIBLE_TABS: Array<{
   name: string;
@@ -44,7 +50,7 @@ const VISIBLE_TABS: Array<{
 
 // ── Per-icon bounce animation (scale + float) ──────────────────────────────
 
-function TabIcon({ name, color, focused }: { name: IoniconName; color: string; focused: boolean }) {
+function TabIcon({ focused, children }: { focused: boolean; children: React.ReactNode }) {
   const scale     = useSharedValue(1);
   const translateY = useSharedValue(0);
   const mounted   = useRef(false);
@@ -61,11 +67,7 @@ function TabIcon({ name, color, focused }: { name: IoniconName; color: string; f
     transform: [{ scale: scale.value }, { translateY: translateY.value }],
   }));
 
-  return (
-    <Animated.View style={animStyle}>
-      <Ionicons name={name} size={24} color={color} />
-    </Animated.View>
-  );
+  return <Animated.View style={animStyle}>{children}</Animated.View>;
 }
 
 // ── Custom tab bar with sliding pill indicator ─────────────────────────────
@@ -81,7 +83,51 @@ function CustomTabBar(props: BottomTabBarProps) {
   return <VisibleTabBar {...props} />;
 }
 
-function VisibleTabBar({ state, navigation, insets }: any) {
+// One tab. Its outline and filled icons, and its label colour, cross-fade with
+// the pill's position, so the colour arrives together with the pill instead of
+// jumping on the first frame.
+function TabButton({ tab, index, tabWidth, indicatorX, label, isCurrent, onPress }: {
+  tab: (typeof VISIBLE_TABS)[number];
+  index: number;
+  tabWidth: number;
+  indicatorX: SharedValue<number>;
+  label: string;
+  isCurrent: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  const focused = useDerivedValue(() =>
+    Math.max(0, 1 - Math.abs(indicatorX.value - index * tabWidth) / tabWidth)
+  );
+  const outlineStyle = useAnimatedStyle(() => ({ opacity: 1 - focused.value }));
+  const filledStyle  = useAnimatedStyle(() => ({ opacity: focused.value }));
+  const labelStyle   = useAnimatedStyle(() => ({
+    color: interpolateColor(focused.value, [0, 1], [colors.textMuted, colors.orange]),
+  }));
+  return (
+    <TouchableOpacity
+      style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+      onPress={onPress}
+      activeOpacity={1}
+    >
+      <TabIcon focused={isCurrent}>
+        <View>
+          <Animated.View style={outlineStyle}>
+            <Ionicons name={tab.unfocusedIcon} size={24} color={colors.textMuted} />
+          </Animated.View>
+          <Animated.View style={[StyleSheet.absoluteFill, filledStyle]}>
+            <Ionicons name={tab.focusedIcon} size={24} color={colors.orange} />
+          </Animated.View>
+        </View>
+      </TabIcon>
+      <Animated.Text style={[{ fontSize: 11, fontWeight: '600', marginTop: 2 }, labelStyle]}>
+        {label}
+      </Animated.Text>
+    </TouchableOpacity>
+  );
+}
+
+function VisibleTabBar({ state, navigation, insets }: BottomTabBarProps) {
   const { colors } = useTheme();
   const { t }      = useLanguage();
 
@@ -94,9 +140,15 @@ function VisibleTabBar({ state, navigation, insets }: any) {
   const indicatorIdx  = lastValidRef.current;
 
   const indicatorX = useSharedValue(indicatorIdx * tabWidth);
-  useEffect(() => {
-    indicatorX.value = withTiming(indicatorIdx * tabWidth, { duration: 200, easing: Easing.out(Easing.quad) });
-  }, [indicatorIdx]);
+  // Slide on the tap itself rather than a render later, and don't restart a
+  // slide that is already heading to the same tab.
+  const targetRef = useRef(indicatorIdx);
+  const slideTo = useCallback((idx: number) => {
+    if (targetRef.current === idx) return;
+    targetRef.current = idx;
+    indicatorX.value = withTiming(idx * tabWidth, { duration: TAB_SWITCH_MS, easing: Easing.out(Easing.cubic) });
+  }, [indicatorX, tabWidth]);
+  useEffect(() => { slideTo(indicatorIdx); }, [indicatorIdx, slideTo]);
 
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: indicatorX.value }],
@@ -128,26 +180,26 @@ function VisibleTabBar({ state, navigation, insets }: any) {
       }, indicatorStyle]} />
 
       {VISIBLE_TABS.map((tab, index) => {
-        const route   = state.routes.find((r: any) => r.name === tab.name);
+        const route = state.routes.find(r => r.name === tab.name);
         if (!route) return null;
-        const focused = index === indicatorIdx;
-        const color   = focused ? colors.orange : colors.textMuted;
-
+        const isCurrent = index === indicatorIdx;
         return (
-          <TouchableOpacity
+          <TabButton
             key={tab.name}
-            style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+            tab={tab}
+            index={index}
+            tabWidth={tabWidth}
+            indicatorX={indicatorX}
+            label={t(tab.labelKey)}
+            isCurrent={isCurrent}
             onPress={() => {
-const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-              if (!focused && !event.defaultPrevented) navigation.navigate(tab.name);
+              const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+              if (!isCurrent && !event.defaultPrevented) {
+                slideTo(index);
+                navigation.navigate(tab.name);
+              }
             }}
-            activeOpacity={1}
-          >
-            <TabIcon name={focused ? tab.focusedIcon : tab.unfocusedIcon} color={color} focused={focused} />
-            <Text style={{ fontSize: 11, fontWeight: '600', color, marginTop: 2 }}>
-              {t(tab.labelKey)}
-            </Text>
-          </TouchableOpacity>
+          />
         );
       })}
     </View>
@@ -188,7 +240,16 @@ function TabLayoutInner() {
         tabBar={props => <CustomTabBar {...props} />}
         screenOptions={{
           headerShown: false,
-          animation: 'none',
+          // A short cross-fade between tabs, timed with the pill.
+          animation: 'fade',
+          transitionSpec: {
+            animation: 'timing',
+            config: { duration: TAB_SWITCH_MS, easing: RNEasing.out(RNEasing.cubic) },
+          },
+          // The app's own background behind the fading screens. The navigation
+          // theme follows the phone's setting, which can differ from the app's
+          // theme, and would flash through mid-fade.
+          sceneStyle: { backgroundColor: colors.bg },
           tabBarStyle: { backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0, shadowOpacity: 0 },
         }}
       >

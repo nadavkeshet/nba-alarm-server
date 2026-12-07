@@ -14,12 +14,25 @@ import { useFocusEffect } from 'expo-router';
 
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { HamburgerButton } from '../../components/drawer-menu';
+import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { CompactMatchRow } from '../../components/compact-match-row';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
-import { getMatchesCached, invalidateMatchCache } from '../../services/soccer-service';
+import {
+  LIVE_REFRESH_MS,
+  bballNeedsLiveRefresh,
+  bballRows,
+  fetchFeed,
+  getWatchScores,
+  rangesTodayFirst,
+  soccerNeedsLiveRefresh,
+  keepWatchScores,
+  latestBballGame,
+  latestSoccerMatch,
+  withWatchScores,
+} from '../../services/feed-service';
+import type { BballGameRow, FeedItem } from '../../services/feed-service';
 import { RefreshBar } from '../../components/refresh-bar';
 import {
   getFollowStore,
@@ -34,28 +47,13 @@ import { MatchSummaryView } from '../../views/match-summary-view';
 import { BasketballSummaryView } from '../../views/basketball-summary-view';
 import { BasketballAlarmSheet } from '../../views/basketball-alarm-sheet';
 import { SoccerAlarmSheet } from '../../views/soccer-alarm-sheet';
-import { tabHeaderTitle } from '../../constants/tokens';
-import { apiGet } from '../../services/api';
-import { dateLabel, dateRange, localDateStr, todayStr } from '../../utils/dates';
+import { dateLabel, dateRange, localDateStr } from '../../utils/dates';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SPORTS_CACHE_KEY } from '../../constants/storage-keys';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface BasketballGame {
-  id: string;
-  homeTeam: string;
-  homeLogo?: string;
-  homeScore?: number;
-  awayTeam: string;
-  awayLogo?: string;
-  awayScore?: number;
-  status: 'pre' | 'in' | 'post';
-  displayClock?: string;
-  period?: number;
-  kickoff?: string;
-  watchScore?: number;
-}
+type BasketballGame = BballGameRow;
 
 interface LeagueGroup {
   leagueId: string;
@@ -70,90 +68,6 @@ interface DateGroup {
   yyyymmdd: string;
   title: string;
   leagueGroups: LeagueGroup[];
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-const _BB_STORE = (l: string, d: string) => `bb_v1_${l}_${d}`;
-
-async function fetchBasketballGames(leagueId: string, date: string): Promise<BasketballGame[]> {
-  const isPast = date < localDateStr(new Date());
-
-  // Past dates: finished games never change — serve from AsyncStorage if available
-  if (isPast) {
-    try {
-      const raw = await AsyncStorage.getItem(_BB_STORE(leagueId, date));
-      if (raw) {
-        const cached = JSON.parse(raw) as BasketballGame[];
-        if (cached.some(g => g.watchScore == null)) {
-          try {
-            const ws = await apiGet(`/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
-            if (ws.ok) {
-              const wsData = await ws.json();
-              for (const [k, v] of Object.entries(wsData.scores ?? {})) {
-                const g = cached.find(x => `${x.homeTeam}_${x.awayTeam}` === k);
-                if (g) g.watchScore = (v as any).score;
-              }
-            }
-          } catch {}
-        }
-        return cached;
-      }
-    } catch {}
-  }
-
-  try {
-    const resp = await apiGet(`/games?date=${date}&league=${leagueId}`);
-    if (!resp.ok) return [];
-    const data = await resp.json();
-    const games = data.games ?? [];
-    const result: BasketballGame[] = games.map((ev: any) => {
-      const comps = ev.competitions?.[0] ?? {};
-      const competitors = comps.competitors ?? [];
-      const home = competitors.find((c: any) => c.homeAway === 'home') ?? {};
-      const away = competitors.find((c: any) => c.homeAway === 'away') ?? {};
-      const state: string = ev.status?.type?.state ?? 'pre';
-      const isLive = state === 'in';
-      const isFinal = state === 'post';
-      return {
-        id: ev.id,
-        homeTeam: home.team?.abbreviation ?? home.team?.displayName ?? '?',
-        homeLogo: home.team?.logo || undefined,
-        homeScore: (isLive || isFinal) && home.score != null ? parseInt(home.score, 10) : undefined,
-        awayTeam: away.team?.abbreviation ?? away.team?.displayName ?? '?',
-        awayLogo: away.team?.logo || undefined,
-        awayScore: (isLive || isFinal) && away.score != null ? parseInt(away.score, 10) : undefined,
-        status: isLive ? 'in' : isFinal ? 'post' : 'pre',
-        displayClock: ev.status?.displayClock,
-        period: ev.status?.period,
-        kickoff: ev.date,
-      } satisfies BasketballGame;
-    });
-    // Merge watch scores for finished games
-    const hasFinished = result.some(g => g.status === 'post');
-    if (hasFinished) {
-      try {
-        const ws = await apiGet(`/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
-        if (ws.ok) {
-          const wsData = await ws.json();
-          const scores: Record<string, number> = {};
-          for (const [k, v] of Object.entries(wsData.scores ?? {})) scores[k] = (v as any).score;
-          for (const g of result) {
-            const key = `${g.homeTeam}_${g.awayTeam}`;
-            if (scores[key] != null) g.watchScore = scores[key];
-          }
-        }
-      } catch {}
-    }
-
-    // Persist past dates so future Load Earlier is instant and consistent
-    if (isPast && result.every(g => g.status === 'post')) {
-      AsyncStorage.setItem(_BB_STORE(leagueId, date), JSON.stringify(result)).catch(() => {});
-    }
-    return result;
-  } catch {
-    return [];
-  }
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -200,20 +114,21 @@ export default function SportsScreen() {
   const [selectedBball, setSelectedBball]           = useState<{ game: BasketballGame; leagueId: string; yyyymmdd: string } | null>(null);
   const [selectedBballAlarm, setSelectedBballAlarm] = useState<{ game: BasketballGame; leagueId: string; yyyymmdd: string } | null>(null);
 
-  useEffect(() => {
-    getFollowStore().then(setFollowStore).catch(() => {});
+  // Re-read the follows on mount and on every focus, but keep the same object
+  // when nothing changed: a fresh object re-rendered the whole list right in
+  // the middle of the tab switch.
+  const refreshFollowStore = useCallback(() => {
+    getFollowStore()
+      .then(next => setFollowStore(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next)))
+      .catch(() => {});
   }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      getFollowStore().then(setFollowStore).catch(() => {});
-    }, [])
-  );
+  useEffect(() => { refreshFollowStore(); }, [refreshFollowStore]);
+  useFocusEffect(refreshFollowStore);
 
   // Accumulated results across all parallel requests (mutable ref, avoids stale closure)
   const accRef      = useRef<Map<string, DateGroup>>(new Map());
   const runIdRef    = useRef(0);
-  const flushRef    = useRef<ReturnType<typeof setInterval> | null>(null);
+  const loadInFlightRef = useRef(false); // a load is running: the live refresh waits its turn
 
   // persist=true → write AsyncStorage (final commit only, not intermediate flushes)
   const commitGroups = useCallback((runId: number, persist = true, back = DAYS_BACK_INITIAL) => {
@@ -236,6 +151,22 @@ export default function SportsScreen() {
     }
   }, []);
 
+  // Silent refresh: once the days around today arrive, show them over the list
+  // already on screen and drop the bar. The final commit then replaces the
+  // whole list, so days whose games went away still disappear.
+  const commitPreview = useCallback((runId: number) => {
+    if (runId !== runIdRef.current || accRef.current.size === 0) return;
+    const merged = new Map(dateGroupsRef.current.map(dg => [dg.yyyymmdd, dg]));
+    for (const [day, dg] of accRef.current) {
+      merged.set(day, {
+        ...dg,
+        leagueGroups: [...dg.leagueGroups].sort((a, b) => a.leagueLabel.localeCompare(b.leagueLabel)),
+      });
+    }
+    setDateGroups(Array.from(merged.values()).sort((a, b) => a.yyyymmdd.localeCompare(b.yyyymmdd)));
+    setBgRefreshing(false);
+  }, []);
+
   const upsertLeague = useCallback((yyyymmdd: string, group: LeagueGroup, runId: number) => {
     if (runId !== runIdRef.current) return;
     if (!accRef.current.has(yyyymmdd)) {
@@ -255,84 +186,83 @@ export default function SportsScreen() {
     // Flush is driven by the interval in loadAllGames; no per-result update here.
   }, [t]);
 
-  const loadAllGames = useCallback(async (back: number, { silent = false }: { silent?: boolean } = {}) => {
+  // `days`: refresh only these days (the live refresh), keeping the rest of the
+  // list as is and without the refresh bar.
+  const loadAllGames = useCallback(async (back: number, { silent = false, days }: { silent?: boolean; days?: string[] } = {}) => {
     const runId = ++runIdRef.current;
-    accRef.current = new Map();
-    if (silent) {
+    loadInFlightRef.current = true;
+    // A partial refresh starts from the list on screen; a full load rebuilds it.
+    accRef.current = days
+      ? new Map(dateGroupsRef.current.map(dg => [dg.yyyymmdd, { ...dg, leagueGroups: [...dg.leagueGroups] }]))
+      : new Map();
+    if (days) {
+      // Partial refresh: no bar, no spinner.
+    } else if (silent) {
       setBgRefreshing(true);
     } else {
       setLoading(true);
       setDateGroups([]);
     }
 
-    const allDates = dateRange(back, DAYS_FORWARD);
-    const today = todayStr();
-    const pastDates   = allDates.filter(d => d < today);
-    const todayOnward = allDates.filter(d => d >= today);
-
+    const dates = days ?? dateRange(back, DAYS_FORWARD);
     const footballLeagues   = LeagueCatalog.footballLeagues();
     const basketballLeagues = LeagueCatalog.basketballLeagues();
+    const footballLabel = new Map(footballLeagues.map(l => [l.id, l.label]));
+    const bballLabel    = new Map(basketballLeagues.map(l => [l.id, l.label]));
+    const watchJobs: Promise<void>[] = [];
 
-    const makeBballFetches = (dates: string[]) =>
-      dates.flatMap(yyyymmdd =>
-        basketballLeagues.map(async l => {
-          const games = await fetchBasketballGames(l.id, yyyymmdd);
-          if (games.length > 0) {
-            const byId = games.filter((g, i, a) => a.findIndex(x => x.id === g.id) === i);
-            const seen = new Map<string, BasketballGame>();
-            for (const g of byId) {
-              const key = [g.homeTeam, g.awayTeam].sort().join('|');
-              const prev = seen.get(key);
-              if (!prev) { seen.set(key, g); continue; }
-              const gScore = g.status === 'in' ? 2 : g.status === 'post' ? 1 : 0;
-              const pScore = prev.status === 'in' ? 2 : prev.status === 'post' ? 1 : 0;
-              if (gScore > pScore) { seen.set(key, g); continue; }
-              if (gScore === pScore && (g.kickoff ?? '') < (prev.kickoff ?? '')) seen.set(key, g);
-            }
-            upsertLeague(yyyymmdd, { leagueId: l.id, sport: 'basketball', leagueLabel: l.label, basketball: Array.from(seen.values()), soccer: [], isStarred: false }, runId);
+    const applyItems = (items: FeedItem[]) => {
+      for (const item of items) {
+        if (item.sport === 'football') {
+          const leagueLabel = footballLabel.get(item.league);
+          const matches = item.matches ?? [];
+          if (!leagueLabel || matches.length === 0) continue;
+          const deduped = matches.filter((m, i, a) => a.findIndex(x => x.id === m.id) === i);
+          upsertLeague(item.date, { leagueId: item.league, sport: 'football', leagueLabel, soccer: deduped, basketball: [], isStarred: false }, runId);
+        } else if (item.sport === 'basketball') {
+          const leagueLabel = bballLabel.get(item.league);
+          const games = bballRows(item.games ?? []);
+          if (!leagueLabel || games.length === 0) continue;
+          const onScreen = accRef.current.get(item.date)?.leagueGroups
+            .find(lg => lg.leagueId === item.league)?.basketball ?? [];
+          const group: LeagueGroup = {
+            leagueId: item.league, sport: 'basketball', leagueLabel, soccer: [], isStarred: false,
+            basketball: keepWatchScores(games, onScreen),
+          };
+          upsertLeague(item.date, group, runId);
+          if (games.some(g => g.status === 'post')) {
+            watchJobs.push(getWatchScores(item.league, item.date).then(scores => {
+              upsertLeague(item.date, { ...group, basketball: withWatchScores(group.basketball, scores) }, runId);
+            }));
           }
-        })
-      );
+        }
+      }
+    };
 
-    const makeSoccerFetches = (dates: string[]) =>
-      dates.flatMap(yyyymmdd =>
-        footballLeagues.map(async l => {
-          try {
-            const matches = await getMatchesCached(l.id, yyyymmdd);
-            if (matches.length > 0) {
-              const deduped = matches.filter((m, i, a) => a.findIndex(x => x.id === m.id) === i);
-              upsertLeague(yyyymmdd, { leagueId: l.id, sport: 'football', leagueLabel: l.label, soccer: deduped, basketball: [], isStarred: false }, runId);
-            }
-          } catch {}
-        })
-      );
+    const bbIds = basketballLeagues.map(l => l.id);
+    const fbIds = footballLeagues.map(l => l.id);
+    // One request per range, days around today first.
+    const fetchRange = (range: string[]) =>
+      fetchFeed(range[0], range[range.length - 1], bbIds, fbIds).then(applyItems);
 
-    // Phase 1: fetch all past dates first (blocking) so they're in accRef before first flush.
-    // This prevents yesterday's matches from "jumping in" 5-10s after initial render.
-    if (pastDates.length > 0) {
-      await Promise.allSettled([
-        ...makeBballFetches(pastDates),
-        ...makeSoccerFetches(pastDates),
-      ]);
+    try {
+      const [first, ...rest] = rangesTodayFirst(dates);
+      if (first) {
+        await fetchRange(first).catch(() => {});
+        // Show the days around today right away: a fresh load commits them,
+        // a silent one lays them over the list on screen (it rebuilds the
+        // list from scratch, so a plain commit would hide the other days).
+        // A partial refresh has no other ranges and commits just below.
+        if (!days && !silent) commitGroups(runId, false);
+        else if (!days) commitPreview(runId);
+      }
+      await Promise.allSettled(rest.map(fetchRange));
+      await Promise.allSettled(watchJobs);
+      commitGroups(runId, true, days ? daysBackRef.current : back);
+    } finally {
+      if (runId === runIdRef.current) loadInFlightRef.current = false;
     }
-
-    // Phase 2: start progressive flush now that past data is ready, then fetch today onward.
-    if (!silent) {
-      if (flushRef.current) clearInterval(flushRef.current);
-      flushRef.current = setInterval(() => {
-        commitGroups(runId, false);
-      }, 400);
-    }
-
-    await Promise.allSettled([
-      ...makeBballFetches(todayOnward),
-      ...makeSoccerFetches(todayOnward),
-    ]);
-
-    // Stop progressive flushes and do the final authoritative commit with AsyncStorage write
-    if (flushRef.current) { clearInterval(flushRef.current); flushRef.current = null; }
-    commitGroups(runId, true, back);
-  }, [t, upsertLeague, commitGroups]);
+  }, [upsertLeague, commitGroups, commitPreview]);
 
   // Mount: restore cache instantly, then refresh silently in background
   useEffect(() => {
@@ -375,33 +305,25 @@ export default function SportsScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    invalidateMatchCache();
     loadAllGames(daysBackRef.current, { silent: true }); // fire-and-forget
     setRefreshing(false);
   };
 
-  // Live match polling — 60-second interval while screen is focused
+  // Live polling while the screen is focused: re-fetch only the days that hold
+  // a live (or about-to-start) football or basketball game, without the bar.
   useFocusEffect(useCallback(() => {
     liveIntervalRef.current = setInterval(() => {
+      if (loadInFlightRef.current) return;
       const now = Date.now();
-      const shouldRefresh = dateGroupsRef.current.some(dg =>
-        dg.leagueGroups.some(lg =>
-          lg.soccer.some(m => {
-            if (isLiveLike(m.status) || m.status === 'unknown') return true;
-            if (m.kickoff) {
-              const t = new Date(m.kickoff).getTime();
-              // Refresh if kickoff was within the last 3 hours or in the next 5 min
-              return now > t - 5 * 60 * 1000 && now < t + 3 * 60 * 60 * 1000;
-            }
-            return false;
-          })
-        )
-      );
-      if (shouldRefresh) {
-        invalidateMatchCache();
-        loadAllGames(daysBackRef.current, { silent: true });
-      }
-    }, 60_000);
+      const liveDays = dateGroupsRef.current
+        .filter(dg => dg.leagueGroups.some(lg =>
+          lg.soccer.some(m => soccerNeedsLiveRefresh(m, now)) ||
+          lg.basketball.some(g => bballNeedsLiveRefresh(g, now))
+        ))
+        .map(dg => dg.yyyymmdd);
+      if (liveDays.length === 0) return;
+      loadAllGames(daysBackRef.current, { silent: true, days: liveDays });
+    }, LIVE_REFRESH_MS);
     return () => {
       if (liveIntervalRef.current) { clearInterval(liveIntervalRef.current); liveIntervalRef.current = null; }
     };
@@ -421,15 +343,7 @@ export default function SportsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View style={styles.headerRow}>
-          <HamburgerButton />
-        </View>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-          {t('sports.title')}
-        </Text>
-      </View>
+      <TabHeader title={t('sports.title')} />
 
       {/* Sport filter pills */}
       <SportFilterPills value={sportFilter} onChange={handleFilterChange} />
@@ -508,7 +422,7 @@ export default function SportsScreen() {
 
       {selectedMatch && (
         <MatchSummaryView
-          match={selectedMatch}
+          match={latestSoccerMatch(dateGroups, selectedMatch)}
           visible={true}
           onClose={() => setSelectedMatch(null)}
           onSetAlarm={() => setSelectedSoccerAlarm(selectedMatch)}
@@ -526,7 +440,7 @@ export default function SportsScreen() {
 
       {selectedBball && (
         <BasketballSummaryView
-          game={selectedBball.game}
+          game={latestBballGame(dateGroups, selectedBball.game)}
           leagueId={selectedBball.leagueId}
           yyyymmdd={selectedBball.yyyymmdd}
           visible={true}
@@ -729,13 +643,6 @@ function BasketballRow({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-
-  header: {
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  headerRow: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6 },
-  headerTitle: { ...tabHeaderTitle, paddingHorizontal: 16, paddingBottom: 4 },
 
   centered: {
     flex: 1,

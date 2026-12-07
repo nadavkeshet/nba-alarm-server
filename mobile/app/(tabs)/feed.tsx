@@ -21,22 +21,35 @@ import { ALL_TEAMS_CACHE_KEY, SPORTS_CACHE_KEY } from '../../constants/storage-k
 
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { HamburgerButton } from '../../components/drawer-menu';
+import { TabHeader } from '../../components/tab-header';
 import { SportFilterPills, SportFilter } from '../../components/sport-filter-pills';
 import { RefreshBar } from '../../components/refresh-bar';
 import { CompactMatchRow } from '../../components/compact-match-row';
-import { tabHeaderTitle } from '../../constants/tokens';
 import { LeagueLogo } from '../../components/league-logo';
 import { LeagueCatalog } from '../../services/league-catalog';
 import { WC2026_SEARCH_TEAMS, WC2026_TEAMS } from '../../data/wc2026-teams';
-import { getMatchesCached, invalidateMatchCache, searchAll, getTeamMatches, getBasketballTeamGames, getStandings, getBasketballStandings } from '../../services/soccer-service';
+import { searchAll, getTeamMatches, getBasketballTeamGames, getStandings, getBasketballStandings } from '../../services/soccer-service';
+import {
+  LIVE_REFRESH_MS,
+  bballNeedsLiveRefresh,
+  bballRows,
+  fetchFeed,
+  getWatchScores,
+  keepWatchScores,
+  latestBballGame,
+  latestSoccerMatch,
+  rangesTodayFirst,
+  soccerNeedsLiveRefresh,
+  withWatchScores,
+} from '../../services/feed-service';
+import type { BballGameRow, FeedItem } from '../../services/feed-service';
 import type { SearchTeam, SearchLeague } from '../../services/soccer-service';
 import type { SoccerMatch } from '../../types/soccer';
 import { isLiveLike, displayMinute, soccerMatchRoute } from '../../types/soccer';
 import { SoccerAlarmSheet } from '../../views/soccer-alarm-sheet';
 import { BasketballAlarmSheet } from '../../views/basketball-alarm-sheet';
 import { BasketballSummaryView, prefetchBasketballSummary } from '../../views/basketball-summary-view';
-import { MatchSummaryView } from '../../views/match-summary-view';
+import { MatchSummaryView, prefetchMatchDetail } from '../../views/match-summary-view';
 import {
   getFollowStore,
   followTeam,
@@ -48,27 +61,11 @@ import {
   hasAnyFollow,
 } from '../../services/follow-service';
 import type { FollowStore } from '../../services/follow-service';
-import { apiGet } from '../../services/api';
 import { dateLabel, dateRange, localDateStr, todayStr } from '../../utils/dates';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface FeedBballGame {
-  id: string;
-  homeTeam: string;
-  homeId?: string;
-  homeLogo?: string;
-  homeScore?: number;
-  awayTeam: string;
-  awayId?: string;
-  awayLogo?: string;
-  awayScore?: number;
-  status: 'pre' | 'in' | 'post';
-  displayClock?: string;
-  period?: number;
-  kickoff?: string;
-  watchScore?: number;
-}
+type FeedBballGame = BballGameRow;
 
 interface LeagueGroup {
   leagueId: string;
@@ -82,106 +79,6 @@ interface DateGroup {
   yyyymmdd: string;
   title: string;
   leagueGroups: LeagueGroup[];
-}
-
-// ── Basketball fetcher ────────────────────────────────────────────────────────
-
-const _BB_FEED_STORE = (l: string, d: string) => `bb_feed_v1_${l}_${d}`;
-
-async function fetchBballGames(leagueId: string, date: string): Promise<FeedBballGame[]> {
-  const today = localDateStr(new Date());
-  const isPast = date < today;
-
-  if (isPast) {
-    try {
-      const raw = await AsyncStorage.getItem(_BB_FEED_STORE(leagueId, date));
-      if (raw) {
-        const cached: FeedBballGame[] = JSON.parse(raw);
-        if (cached.every(g => g.status === 'post')) {
-          // Merge watch scores even for cached data (watchScore may be missing in old cache)
-          if (cached.some(g => g.watchScore == null)) {
-            try {
-              const ws = await apiGet(`/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
-              if (ws.ok) {
-                const wsData = await ws.json();
-                for (const [k, v] of Object.entries(wsData.scores ?? {})) {
-                  const g = cached.find(x => `${x.homeTeam}_${x.awayTeam}` === k);
-                  if (g) g.watchScore = (v as any).score;
-                }
-              }
-            } catch {}
-          }
-          return cached;
-        }
-      }
-    } catch {}
-  }
-
-  try {
-    const resp = await apiGet(`/games?date=${date}&league=${leagueId}`);
-    if (!resp.ok) return [];
-    const data = await resp.json();
-    const games: FeedBballGame[] = (data.games ?? []).map((ev: any) => {
-      const comps = ev.competitions?.[0] ?? {};
-      const competitors = comps.competitors ?? [];
-      const home = competitors.find((c: any) => c.homeAway === 'home') ?? {};
-      const away = competitors.find((c: any) => c.homeAway === 'away') ?? {};
-      const state: string = ev.status?.type?.state ?? 'pre';
-      const isLive = state === 'in';
-      const isFinal = state === 'post';
-      return {
-        id: ev.id,
-        homeTeam: home.team?.abbreviation ?? home.team?.displayName ?? '?',
-        homeId:   String(home.team?.id ?? ''),
-        homeLogo: home.team?.logo || undefined,
-        homeScore: (isLive || isFinal) && home.score != null ? parseInt(home.score, 10) : undefined,
-        awayTeam: away.team?.abbreviation ?? away.team?.displayName ?? '?',
-        awayId:   String(away.team?.id ?? ''),
-        awayLogo: away.team?.logo || undefined,
-        awayScore: (isLive || isFinal) && away.score != null ? parseInt(away.score, 10) : undefined,
-        status: isLive ? 'in' : isFinal ? 'post' : 'pre',
-        displayClock: ev.status?.displayClock,
-        period: ev.status?.period,
-        kickoff: ev.date,
-      } satisfies FeedBballGame;
-    });
-    // Deduplicate: same game ID, then same team pair (playoffs)
-    const byId = games.filter((g, i, a) => a.findIndex(x => x.id === g.id) === i);
-    const seen = new Map<string, FeedBballGame>();
-    for (const g of byId) {
-      const key = [g.homeTeam, g.awayTeam].sort().join('|');
-      const prev = seen.get(key);
-      if (!prev) { seen.set(key, g); continue; }
-      const gScore = g.status === 'in' ? 2 : g.status === 'post' ? 1 : 0;
-      const pScore = prev.status === 'in' ? 2 : prev.status === 'post' ? 1 : 0;
-      if (gScore > pScore || (gScore === pScore && (g.kickoff ?? '') < (prev.kickoff ?? ''))) seen.set(key, g);
-    }
-    const deduped = Array.from(seen.values());
-
-    // Merge watch scores for finished games
-    if (deduped.some(g => g.status === 'post')) {
-      try {
-        const ws = await apiGet(`/watch-scores?date=${date}&league=${encodeURIComponent(leagueId)}`);
-        if (ws.ok) {
-          const wsData = await ws.json();
-          const scores: Record<string, number> = {};
-          for (const [k, v] of Object.entries(wsData.scores ?? {})) scores[k] = (v as any).score;
-          for (const g of deduped) {
-            const key = `${g.homeTeam}_${g.awayTeam}`;
-            if (scores[key] != null) g.watchScore = scores[key];
-          }
-        }
-      } catch {}
-    }
-
-    // Only cache past dates once all games are final — avoids stale 'pre' cache
-    if (isPast && deduped.length > 0 && deduped.every(g => g.status === 'post')) {
-      AsyncStorage.setItem(_BB_FEED_STORE(leagueId, date), JSON.stringify(deduped)).catch(() => {});
-    }
-    return deduped;
-  } catch {
-    return [];
-  }
 }
 
 // ── Cache ─────────────────────────────────────────────────────────────────────
@@ -286,8 +183,8 @@ export default function FeedScreen() {
 
   const runIdRef    = useRef(0);
   const accRef      = useRef<Map<string, DateGroup>>(new Map());
-  const flushRef    = useRef<ReturnType<typeof setInterval> | null>(null);
-  const lastLoadRef = useRef(0); // timestamp of last loadMatches call (guards double-load)
+  const lastLoadRef = useRef(0); // timestamp of last full loadMatches call (guards double-load)
+  const loadInFlightRef = useRef(false); // a load is running: the live refresh waits its turn
 
   const dateGroupsRef  = useRef<DateGroup[]>([]);
   useEffect(() => { dateGroupsRef.current = dateGroups; }, [dateGroups]);
@@ -332,6 +229,13 @@ export default function FeedScreen() {
         .filter(g => g.status === 'post' && g.kickoff && new Date(g.kickoff).getTime() > cutoffMs)
         .slice(0, 5)
         .forEach(g => prefetchBasketballSummary(g.id).catch(() => {}));
+      // Same for finished football matches: a first open costs the server a
+      // few seconds, so do it before the tap.
+      groups
+        .flatMap(dg => dg.leagueGroups.flatMap(lg => lg.soccer))
+        .filter(m => m.status === 'ft' && m.kickoff && new Date(m.kickoff).getTime() > cutoffMs)
+        .slice(0, 5)
+        .forEach(m => prefetchMatchDetail(m.id).catch(() => {}));
     }
   }, []);
 
@@ -346,15 +250,23 @@ export default function FeedScreen() {
     else day.leagueGroups.push(group);
   }, []);
 
-  const loadMatches = useCallback(async (store: FollowStore, { silent = false, seed }: { silent?: boolean; seed?: DateGroup[] } = {}) => {
+  // `days`: refresh only these days (the live refresh) and keep the rest as is.
+  // `showBar`: show the thin refresh bar; the live refresh runs without it.
+  const loadMatches = useCallback(async (
+    store: FollowStore,
+    { silent = false, seed, days, showBar = true }: { silent?: boolean; seed?: DateGroup[]; days?: string[]; showBar?: boolean } = {},
+  ) => {
     const runId = ++runIdRef.current;
-    lastLoadRef.current = Date.now();
+    loadInFlightRef.current = true;
+    // A partial (live) refresh doesn't count as a full load for the
+    // focus-refresh guard below.
+    if (!days) lastLoadRef.current = Date.now();
 
     const followedTeamIds   = buildTeamIdSet(store);
     const followedLeagueIds = new Set(Object.keys(store.leagues));
 
     if (silent) {
-      setBgRefreshing(true);
+      if (showBar) setBgRefreshing(true);
       // Seed with current data — failed/empty fetches won't erase existing matches.
       // Filter the seed by current follows so stale league data (e.g. WC after unfollowing)
       // doesn't linger in the accumulator while the fresh fetch runs.
@@ -412,54 +324,76 @@ export default function FeedScreen() {
     if (needAllBball) allBballIds.forEach(id => bballToFetch.add(id));
     const bballLeagues = LeagueCatalog.basketballLeagues().filter(l => bballToFetch.has(l.id));
 
-    // Silent refreshes only cover the "active" window (yesterday → next 7 days)
+    // Silent refreshes only cover the "active" window (yesterday → next 25 days)
     // Full loads cover a wider range for schedule browsing
-    const dates = silent ? dateRange(1, 25) : dateRange(3, 30);
+    const dates = days ?? (silent ? dateRange(1, 25) : dateRange(3, 30));
 
-    // Always run a flush interval — in silent mode the seed data is already visible
-    // so intermediate flushes just update individual rows as requests complete.
-    if (flushRef.current) clearInterval(flushRef.current);
-    flushRef.current = setInterval(() => commitGroups(runId, store, false), 200);
+    const footballLabel = new Map(footballLeagues.map(l => [l.id, l.label]));
+    const bballLabel    = new Map(bballLeagues.map(l => [l.id, l.label]));
+    const watchJobs: Promise<void>[] = [];
 
-    await Promise.allSettled([
-      // Football
-      ...dates.flatMap(yyyymmdd =>
-        footballLeagues.map(async league => {
-          try {
-            const matches = await getMatchesCached(league.id, yyyymmdd);
-            const filtered = matches
-              .filter((m, i, a) => a.findIndex(x => x.id === m.id) === i) // dedup by id
-              .filter(m =>
-                followedLeagueIds.has(m.competition) ||
-                followedTeamIds.has(m.home.id) ||
-                followedTeamIds.has(m.away.id)
+    const applyItems = (items: FeedItem[]) => {
+      for (const item of items) {
+        if (item.sport === 'football') {
+          const leagueLabel = footballLabel.get(item.league);
+          if (!leagueLabel) continue;
+          const filtered = (item.matches ?? [])
+            .filter((m, i, a) => a.findIndex(x => x.id === m.id) === i) // dedup by id
+            .filter(m =>
+              followedLeagueIds.has(m.competition) ||
+              followedTeamIds.has(m.home.id) ||
+              followedTeamIds.has(m.away.id)
+            );
+          if (!filtered.length) continue;
+          upsertGroup(item.date, { leagueId: item.league, sport: 'football', leagueLabel, soccer: filtered, basketball: [] }, runId, t);
+        } else if (item.sport === 'basketball') {
+          const leagueLabel = bballLabel.get(item.league);
+          if (!leagueLabel) continue;
+          const games = bballRows(item.games ?? []);
+          const filtered = followedLeagueIds.has(item.league)
+            ? games
+            : games.filter(g =>
+                followedTeamIds.has(g.homeId ?? '') ||
+                followedTeamIds.has(g.awayId ?? '')
               );
-            if (!filtered.length) return;
-            upsertGroup(yyyymmdd, { leagueId: league.id, sport: 'football', leagueLabel: league.label, soccer: filtered, basketball: [] }, runId, t);
-          } catch {}
-        })
-      ),
-      // Basketball
-      ...dates.flatMap(yyyymmdd =>
-        bballLeagues.map(async league => {
-          try {
-            const games = await fetchBballGames(league.id, yyyymmdd);
-            const leagueFollowed = followedLeagueIds.has(league.id);
-            const filtered = leagueFollowed
-              ? games
-              : games.filter(g =>
-                  followedTeamIds.has(g.homeId ?? '') ||
-                  followedTeamIds.has(g.awayId ?? '')
-                );
-            if (!filtered.length) return;
-            upsertGroup(yyyymmdd, { leagueId: league.id, sport: 'basketball', leagueLabel: league.label, soccer: [], basketball: filtered }, runId, t);
-          } catch {}
-        })
-      ),
-    ]);
+          if (!filtered.length) continue;
+          const onScreen = accRef.current.get(item.date)?.leagueGroups
+            .find(lg => lg.leagueId === item.league)?.basketball ?? [];
+          const group: LeagueGroup = {
+            leagueId: item.league, sport: 'basketball', leagueLabel, soccer: [],
+            basketball: keepWatchScores(filtered, onScreen),
+          };
+          upsertGroup(item.date, group, runId, t);
+          if (filtered.some(g => g.status === 'post')) {
+            watchJobs.push(getWatchScores(item.league, item.date).then(scores => {
+              upsertGroup(item.date, { ...group, basketball: withWatchScores(group.basketball, scores) }, runId, t);
+            }));
+          }
+        }
+      }
+    };
 
-    if (flushRef.current) { clearInterval(flushRef.current); flushRef.current = null; }
-    commitGroups(runId, store, true);
+    const bbIds = bballLeagues.map(l => l.id);
+    const fbIds = footballLeagues.map(l => l.id);
+    // One request per range, days around today first. A failed range keeps
+    // whatever is already on screen for those days.
+    const fetchRange = (range: string[]) =>
+      fetchFeed(range[0], range[range.length - 1], bbIds, fbIds).then(applyItems);
+
+    try {
+      const [first, ...rest] = rangesTodayFirst(dates);
+      if (first) {
+        await fetchRange(first).catch(() => {});
+        // Show today's games now. Skip an empty first pass so a fresh load
+        // doesn't flash "no games" before later days arrive.
+        if (accRef.current.size > 0) commitGroups(runId, store, false);
+      }
+      await Promise.allSettled(rest.map(fetchRange));
+      await Promise.allSettled(watchJobs);
+      commitGroups(runId, store, true);
+    } finally {
+      if (runId === runIdRef.current) loadInFlightRef.current = false;
+    }
   }, [t, commitGroups, upsertGroup]);
 
   // Mount: show data instantly from cache, then refresh silently
@@ -538,28 +472,21 @@ export default function FeedScreen() {
     }, [loadMatches])
   );
 
-  // Live match polling — 60-second interval while screen is focused
+  // Live polling while the screen is focused: re-fetch only the days that hold
+  // a live (or about-to-start) football or basketball game, without the bar.
   useFocusEffect(useCallback(() => {
     liveIntervalRef.current = setInterval(() => {
+      if (loadInFlightRef.current || !followStoreRef.current) return;
       const now = Date.now();
-      const shouldRefresh = dateGroupsRef.current.some(dg =>
-        dg.leagueGroups.some(lg =>
-          lg.soccer.some(m => {
-            if (isLiveLike(m.status) || m.status === 'unknown') return true;
-            if (m.kickoff) {
-              const t = new Date(m.kickoff).getTime();
-              // Refresh if kickoff was within the last 3 hours (match may be live but status stale)
-              return now > t - 5 * 60 * 1000 && now < t + 3 * 60 * 60 * 1000;
-            }
-            return false;
-          })
-        )
-      );
-      if (shouldRefresh && followStoreRef.current) {
-        invalidateMatchCache();
-        loadMatches(followStoreRef.current, { silent: true });
-      }
-    }, 60_000);
+      const liveDays = dateGroupsRef.current
+        .filter(dg => dg.leagueGroups.some(lg =>
+          lg.soccer.some(m => soccerNeedsLiveRefresh(m, now)) ||
+          lg.basketball.some(g => bballNeedsLiveRefresh(g, now))
+        ))
+        .map(dg => dg.yyyymmdd);
+      if (liveDays.length === 0) return;
+      loadMatches(followStoreRef.current, { silent: true, days: liveDays, showBar: false });
+    }, LIVE_REFRESH_MS);
     return () => {
       if (liveIntervalRef.current) { clearInterval(liveIntervalRef.current); liveIntervalRef.current = null; }
     };
@@ -590,24 +517,18 @@ export default function FeedScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View style={styles.searchRow}>
-          <HamburgerButton />
-          <TouchableOpacity
-            style={[styles.searchPill, { backgroundColor: colors.card, borderColor: colors.border }]}
-            onPress={() => setSearchVisible(true)}
-            activeOpacity={0.75}
-          >
-            <Ionicons name="search-outline" size={15} color={colors.textMuted} />
-            <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]}>
-              {t('sports.searchHint')}
-            </Text>
-          </TouchableOpacity>
-        </View>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-          {t('favorites.feed.title')}
-        </Text>
-      </View>
+      <TabHeader title={t('favorites.feed.title')}>
+        <TouchableOpacity
+          style={[styles.searchPill, { backgroundColor: colors.card, borderColor: colors.border }]}
+          onPress={() => setSearchVisible(true)}
+          activeOpacity={0.75}
+        >
+          <Ionicons name="search-outline" size={15} color={colors.textMuted} />
+          <Text style={[styles.searchPlaceholder, { color: colors.textMuted }]}>
+            {t('sports.searchHint')}
+          </Text>
+        </TouchableOpacity>
+      </TabHeader>
 
       <SportFilterPills value={sportFilter} onChange={setSportFilter} />
       <RefreshBar visible={bgRefreshing} />
@@ -666,7 +587,7 @@ export default function FeedScreen() {
 
       {selectedMatchSummary && (
         <MatchSummaryView
-          match={selectedMatchSummary}
+          match={latestSoccerMatch(dateGroups, selectedMatchSummary)}
           visible={true}
           onClose={() => setSelectedMatchSummary(null)}
           onSetAlarm={() => setSelectedSoccer(selectedMatchSummary)}
@@ -683,7 +604,7 @@ export default function FeedScreen() {
 
       {selectedBball && (
         <BasketballSummaryView
-          game={selectedBball.game as any}
+          game={latestBballGame(dateGroups, selectedBball.game)}
           leagueId={selectedBball.leagueId}
           yyyymmdd={selectedBball.yyyymmdd}
           visible={true}
@@ -695,7 +616,7 @@ export default function FeedScreen() {
       {/* Alarm sheet stacks on top of summary — closing it returns to summary */}
       {selectedBballAlarm && (
         <BasketballAlarmSheet
-          game={selectedBballAlarm.game as any}
+          game={selectedBballAlarm.game}
           leagueId={selectedBballAlarm.leagueId}
           yyyymmdd={selectedBballAlarm.yyyymmdd}
           visible={true}
@@ -1444,11 +1365,8 @@ function BballRow({ game, onTap }: { game: FeedBballGame; onTap: () => void }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'transparent' },
-  searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6, gap: 8 },
   searchPill: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   searchPlaceholder: { fontSize: 14, flex: 1 },
-  headerTitle: { ...tabHeaderTitle, paddingHorizontal: 16, paddingBottom: 4 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   emptyTitle: { fontSize: 18, fontWeight: '700', marginBottom: 8, textAlign: 'center' },
   emptySubtitle: { fontSize: 14, textAlign: 'center', lineHeight: 20, marginBottom: 24 },

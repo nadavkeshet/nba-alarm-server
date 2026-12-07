@@ -57,6 +57,18 @@ const _cache = new Map<string, { data: any; ts: number }>();
 const LIVE_TTL_MS = 30_000;
 const _STORE = (id: string) => `bsum_v1_${id}`; // AsyncStorage key (survives kills)
 
+/** Fetches a game's summary and caches it in memory and in AsyncStorage
+ *  (so the next cold start can show it instantly). */
+async function fetchSummary(gameId: string): Promise<unknown> {
+  const r = await apiGet(`/basketball/event/${encodeURIComponent(gameId)}/summary`);
+  if (!r.ok) throw new Error(`summary ${r.status}`);
+  const data = await r.json();
+  const entry = { data, ts: Date.now() };
+  _cache.set(gameId, entry);
+  AsyncStorage.setItem(_STORE(gameId), JSON.stringify(entry)).catch(() => {});
+  return data;
+}
+
 export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClose, onSetAlarm }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -70,12 +82,7 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
     const doFetch = async (showSpinner: boolean) => {
       if (showSpinner) setLoading(true);
       try {
-        const data = await apiGet(`/basketball/event/${encodeURIComponent(game.id)}/summary`).then(r => r.ok ? r.json() : Promise.reject(r.status));
-        const entry = { data, ts: Date.now() };
-        _cache.set(game.id, entry);
-        setSummary(data);
-        // Persist so the next cold start can show data instantly
-        AsyncStorage.setItem(_STORE(game.id), JSON.stringify(entry)).catch(() => {});
+        setSummary(await fetchSummary(game.id));
       } catch {}
       setLoading(false);
     };
@@ -112,6 +119,17 @@ export function BasketballSummaryView({ game, leagueId, yyyymmdd, visible, onClo
       setSummary(null);
       doFetch(true);
     })();
+  }, [visible, game.id, game.status]);
+
+  // Live game: refresh the stats every 30 s while the sheet is open. The score
+  // and clock in the header come from the list, which refreshes on its own.
+  // A failed refresh keeps the last stats; the next tick tries again.
+  useEffect(() => {
+    if (!visible || game.status !== 'in') return;
+    const id = setInterval(() => {
+      fetchSummary(game.id).then(setSummary).catch(() => {});
+    }, LIVE_TTL_MS);
+    return () => clearInterval(id);
   }, [visible, game.id, game.status]);
 
   const detail     = summary?.detail ?? null;
@@ -566,14 +584,7 @@ export async function prefetchBasketballSummary(gameId: string): Promise<void> {
     const raw = await AsyncStorage.getItem(_STORE(gameId));
     if (raw) return; // already cached
   } catch {}
-  try {
-    const data = await apiGet(`/basketball/event/${encodeURIComponent(gameId)}/summary`).then(r => r.ok ? r.json() : null);
-    if (data) {
-      const entry = { data, ts: Date.now() };
-      _cache.set(gameId, entry);
-      AsyncStorage.setItem(_STORE(gameId), JSON.stringify(entry)).catch(() => {});
-    }
-  } catch {}
+  await fetchSummary(gameId);
 }
 
 const styles = StyleSheet.create({
