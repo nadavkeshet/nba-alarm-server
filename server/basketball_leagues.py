@@ -98,6 +98,62 @@ def _team_logo_for_abbr(abbr: str) -> str:
     return ""
 
 
+# 365 game id -> (home competitor, away competitor) as (abbr, logo) pairs.
+# Team logos of a game never change, so entries live for the process.
+_GAME_TEAMS_CACHE: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {}
+
+
+def _game_teams_from_365(native_id: str) -> tuple[tuple[str, str], tuple[str, str]] | None:
+    """(abbr, logo) of the home and away competitor of a 365scores game, built
+    the same way the feed builds them. None if the game can't be fetched."""
+    hit = _GAME_TEAMS_CACHE.get(native_id)
+    if hit:
+        return hit
+    try:
+        from basketball_source import _s365_game_detail
+        from score365_adapter import _make_team_obj
+        game = _s365_game_detail(native_id)
+        if not game:
+            return None
+        teams = []
+        for side in ("homeCompetitor", "awayCompetitor"):
+            team = _make_team_obj(game.get(side) or {})
+            teams.append((team.get("abbreviation") or "", team.get("logo") or ""))
+        if game.get("isHomeAwayInverted"):
+            teams.reverse()
+    except Exception as exc:
+        log.warning("team logos: 365 game %s lookup failed: %s", native_id, exc)
+        return None
+    result = (teams[0], teams[1])
+    _GAME_TEAMS_CACHE[native_id] = result
+    return result
+
+
+def _alarm_team_logos(game_id: str | None, home_abbr: str, away_abbr: str) -> tuple[str, str]:
+    """Logo URLs for the two teams of a basketball alarm, for every league.
+
+    The abbreviation table covers the NBA but misses many European and Israeli
+    teams (Maccabi and Hapoel Tel Aviv among them), and some 365scores teams
+    have no abbreviation at all ('???'). When the table misses, read the
+    teams from the game itself: match by abbreviation first, so a home/away
+    mix-up can't swap the logos, then fall back to the home/away position."""
+    home, away = _team_logo_for_abbr(home_abbr), _team_logo_for_abbr(away_abbr)
+    if home and away:
+        return home, away
+    native = str(game_id or "").removeprefix("s365-")
+    if not native.isdigit():
+        return home, away
+    teams = _game_teams_from_365(native)
+    if not teams:
+        return home, away
+    by_abbr = {abbr: logo for abbr, logo in teams if abbr and abbr != "???"}
+    if not home:
+        home = by_abbr.get(home_abbr) or teams[0][1]
+    if not away:
+        away = by_abbr.get(away_abbr) or teams[1][1]
+    return home, away
+
+
 def _resolve_monitor_game_id(game_id: str, game_name: str, league: str, game_date: str | None = None) -> str:
     """
     Translate a canonical basketball game_id to the bare 365scores numeric ID

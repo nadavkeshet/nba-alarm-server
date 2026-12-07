@@ -57,6 +57,7 @@ from basketball_leagues import (
     _league_for_alarm,
     _resolve_monitor_game_id,
     _split_leagues,
+    _alarm_team_logos,
     _team_logo_for_abbr,
 )
 from store import (
@@ -3480,6 +3481,7 @@ def active_monitors(user_token: str = ""):
                             "league":          (getattr(r, 'league', None) or "nba"),
                             "notify_at_start": getattr(r, 'notify_at_start', False),
                             "game_date":       getattr(r, 'game_date', None) or "",
+                            "_game_id":        r.game_id or r.target_id,
                         }
                         for r in alarm_rows
                     ]
@@ -3525,6 +3527,15 @@ def active_monitors(user_token: str = ""):
             except Exception as db_err:
                 log.error("DB error in active_monitors query: %s", db_err)
                 # Degrade gracefully — return whatever was built before the error
+
+        # Logos the abbreviation table can't resolve (many non-NBA teams) come
+        # from the game itself: one upstream call per game, cached, so it runs
+        # here rather than inside the DB session.
+        for a in db_alarms:
+            gid = a.pop("_game_id", None)
+            if (a["home_team_id"] or a["away_team_id"]) and not (a["home_logo"] and a["away_logo"]):
+                a["home_logo"], a["away_logo"] = _alarm_team_logos(
+                    gid, a["home_team_id"], a["away_team_id"])
 
         # v3 soccer alarms — best-effort; never break the basketball path
         soccer_alarms: list[dict] = []
