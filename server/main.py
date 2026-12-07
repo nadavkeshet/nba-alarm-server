@@ -89,8 +89,6 @@ from monitor import (
     # Radar
     start_radar_job,
     get_radar_status,
-    # Token (in-memory only)
-    save_push_token,
     # Notifications
     _send_push_notification,
     # Clock helper
@@ -1089,7 +1087,6 @@ async def start_alarm(req: AlarmRequest):
     """Register game alarm in DB; _alarm_poller handles the monitoring."""
     if not req.push_token or not req.push_token.strip():
         raise HTTPException(status_code=400, detail="push_token is required.")
-    save_push_token(req.push_token, req.sound_channel)
 
     # Resolve the league for this alarm. The poller needs it so it can fetch
     # games from the right competition — get_today_games() is NBA-only.
@@ -1176,7 +1173,6 @@ async def start_player_alarm(req: PlayerAlarmRequest):
     """Register player alarm in DB; _alarm_poller handles the monitoring."""
     if not req.push_token or not req.push_token.strip():
         raise HTTPException(status_code=400, detail="push_token is required.")
-    save_push_token(req.push_token, req.sound_channel)
 
     league = _league_for_alarm(req.home_team_id or None, req.away_team_id or None, req.league)
     game_date = req.game_date or _eastern_today()
@@ -1241,6 +1237,32 @@ async def start_player_alarm(req: PlayerAlarmRequest):
 
 # ── Test Endpoints ─────────────────────────────────────────────────────────────
 
+# The test endpoints are public (shipped apps may call them), and each one
+# rings a phone loudly. Throttle them so nobody can flood a device or the
+# server: one test per token per _TEST_PUSH_COOLDOWN seconds, and at most
+# _TEST_PUSH_MAX_PER_MIN tests a minute across everyone.
+_TEST_PUSH_COOLDOWN    = 30
+_TEST_PUSH_MAX_PER_MIN = 30
+_test_push_lock = threading.Lock()
+_test_push_last: dict[str, float] = {}   # token -> monotonic time of last test
+_test_push_recent: list[float] = []      # monotonic times of tests in the last minute
+
+
+def _throttle_test_push(push_token: str) -> None:
+    """Raise 429 if this test push would exceed the limits, else record it."""
+    now = time.monotonic()
+    with _test_push_lock:
+        _test_push_recent[:] = [t for t in _test_push_recent if now - t < 60]
+        for tok, t in list(_test_push_last.items()):
+            if now - t >= _TEST_PUSH_COOLDOWN:
+                del _test_push_last[tok]
+        if push_token in _test_push_last or len(_test_push_recent) >= _TEST_PUSH_MAX_PER_MIN:
+            raise HTTPException(status_code=429,
+                                detail="Too many test notifications. Try again shortly.")
+        _test_push_last[push_token] = now
+        _test_push_recent.append(now)
+
+
 class TestAlarmRequest(BaseModel):
     push_token: str
     sound_channel: str = "classic_alarm"
@@ -1248,6 +1270,7 @@ class TestAlarmRequest(BaseModel):
 
 @app.post("/test-alarm")
 def test_alarm(req: TestAlarmRequest):
+    _throttle_test_push(req.push_token)
     from i18n import t_title as _t_title, t_body_test as _t_body_test
     lang = _get_user_language_from_db(req.push_token)
     _send_push_notification(
@@ -1282,6 +1305,7 @@ def test_player_alarm(
     pts_threshold: int = 20,
     sound_channel: str = "classic_alarm",
 ):
+    _throttle_test_push(push_token)
     threading.Thread(
         target=start_player_monitoring_job,
         kwargs={
@@ -1310,7 +1334,6 @@ class RadarRequest(BaseModel):
 
 @app.post("/start-radar")
 def start_radar(req: RadarRequest):
-    save_push_token(req.push_token, req.sound_channel)
     _ensure_radar_running()
     return {"status": "radar_started"}
 
@@ -1788,7 +1811,6 @@ def register_token(req: RegisterTokenRequest):
     # If the FCM token rotated, migrate all user data before saving the new token.
     if req.old_token and req.old_token != req.push_token:
         _migrate_token(req.old_token, req.push_token)
-    save_push_token(req.push_token, req.sound_channel)
     # Persist sound_channel to DB (per-user, survives restarts)
     if db.engine is not None:
         try:
