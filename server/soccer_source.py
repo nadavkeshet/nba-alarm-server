@@ -90,16 +90,16 @@ def enrich_drama_ctx(ctx: dict, canonical_id: str, detail: dict | None = None) -
             pm = pre_match_win_prob(eid)
             if pm is not None:
                 ctx["pre_match_win_prob"] = pm
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("drama context: live signals unavailable for %s: %s", eid, exc)
     if detail and (detail.get("competition") or "").lower() == "world_cup" \
             and "group" in (detail.get("round_name") or "").lower():
         try:
             groups = wc_group_standings("world_cup")
             if groups:
                 ctx["wc_groups"] = groups
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("drama context: World Cup groups unavailable: %s", exc)
 
 
 def pre_match_win_prob(eid: int) -> tuple[float, float, float] | None:
@@ -712,8 +712,8 @@ def _seed_search_index(matches: list[dict]) -> None:
         from search_index import remember_soccer_teams_from_match
         for m in matches or []:
             remember_soccer_teams_from_match(m)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("search index seeding failed: %s", exc)
 
 
 def _fetch_bsd(slug: str, date_iso: str) -> list[dict]:
@@ -1225,8 +1225,8 @@ def build_live_snapshot(canonical: str) -> dict:
                                          ws.get_attack_surge(event_id))
         if mp is not None:
             out["momentum_pressure"] = round(mp, 4)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("live snapshot: momentum unavailable for %s: %s", event_id, exc)
 
     if ld:
         coords = ld.get("coordinates") or []
@@ -1250,8 +1250,8 @@ def build_live_snapshot(canonical: str) -> dict:
             sw = ws.get_winprob_swing(event_id)
             if sw is not None:
                 out["win_prob_swing"] = round(sw, 4)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("live snapshot: win probability unavailable for %s: %s", event_id, exc)
 
     return out
 

@@ -9,6 +9,7 @@ normalization to internal models happens in `monitor.py` / `main.py` consumers.
 """
 
 import json
+import logging
 import threading
 import time
 from datetime import date
@@ -21,6 +22,8 @@ from score365.scraper import (
     get_game_detail,
 )
 import team_names_he
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Competition map (loaded once at import time)
@@ -228,9 +231,9 @@ def soccer_competition_games(competition_id: int) -> list[dict]:
                     gid = g.get("id")
                     if gid is not None and gid not in seen:
                         seen[gid] = g
-            except Exception:
+            except Exception as exc:
                 # Best-effort: a single endpoint failing still leaves the others.
-                pass
+                log.debug("365 soccer: %s failed for competition %s: %s", endpoint, competition_id, exc)
 
     games = list(seen.values())
     with _window_lock:

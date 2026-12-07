@@ -495,7 +495,8 @@ def next_game_start(leagues: list[str] | None = None) -> datetime | None:
             continue
         try:
             raw_games = _fetch_competition_window(comp_id)
-        except Exception:
+        except Exception as exc:
+            log.debug("next game: %s window unavailable: %s", league, exc)
             continue
         for g in raw_games:
             raw = g.get("startTime", "")
@@ -646,8 +647,8 @@ def fetch_player_boxscore(game_id: str) -> dict | None:
                 squad_players = fetch_team_players(int(team_id_str))
                 for sp in squad_players:
                     name_to_squad_id[sp["name"].lower()] = sp["id"]
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("squad fallback: players for team %s unavailable: %s", team_id_str, exc)
         # Re-map member IDs: replace with squad ID if name matches
         for m in game.get("members", []):
             mid = str(m.get("id", ""))

@@ -638,8 +638,8 @@ def _fire_historic(user_token: str, dedup_key: str, category: str,
     if _get_user_language is not None:
         try:
             lang = _get_user_language(user_token) or "en"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("user language lookup failed, using English: %s", exc)
     try:
         title, body = t_shist(category, lang, params)
     except Exception as exc:
@@ -1666,8 +1666,8 @@ def _fire(
     if _get_user_language is not None:
         try:
             lang = _get_user_language(user_token) or "en"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("user language lookup failed, using English: %s", exc)
 
     title = title_fn(home_name, away_name, competition, lang) if title_fn else t_title(title_key, lang)
     body = body_fn(home_name, away_name, competition, lang)

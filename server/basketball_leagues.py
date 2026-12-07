@@ -36,8 +36,8 @@ def _league_for_team_id(team_id: str | int | None) -> str | None:
         cached = _ROSTER_CACHE.get(str(tid_int))
         if cached and cached.get("league"):
             return cached["league"]
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("league lookup: roster cache read failed: %s", exc)
 
     # Static fallback for NBA — well-known id range, no HTTP needed.
     from score365_adapter import _365_TEAM_IDS as _NBA_IDS
@@ -93,8 +93,8 @@ def _team_logo_for_abbr(abbr: str) -> str:
         for tid, a in _INTL_TEAM_ID_TO_ABBR.items():
             if a == abbr:
                 return f"{_365_CDN}{tid}"
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("team logo lookup failed for %r: %s", abbr, exc)
     return ""
 
 

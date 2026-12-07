@@ -1,10 +1,13 @@
 """Health probes and the legacy EPG stubs that shipped apps still call."""
+import logging
 import os
 
 from fastapi import APIRouter
 from sqlalchemy import text
 
 import db
+
+log = logging.getLogger(__name__)
 
 
 router = APIRouter()
@@ -63,8 +66,8 @@ def health():
         try:
             import soccer_monitor
             soccer_status["radar_running"] = soccer_monitor.is_radar_running()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("health: soccer radar status unavailable: %s", exc)
     except Exception as exc:
         soccer_status["error"] = str(exc)[:120]
     return {

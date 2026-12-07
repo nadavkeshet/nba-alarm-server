@@ -12,12 +12,15 @@ accumulator — the next batch of /soccer/games fetches re-seeds it.
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import unicodedata
 
 import bb_team_crosswalk as _bx
 import team_names_he
+
+log = logging.getLogger(__name__)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Soccer team accumulator — populated by soccer_source as matches are fetched.
@@ -250,8 +253,8 @@ def _bsd_players(query: str, limit: int) -> list[dict]:
                 "sport": "football",
                 "photo": ps.football_photo_url(p.get("id")),
             })
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("search: football players unavailable: %s", exc)
     try:
         import basketball_source as bbsrc
         for p in bbsrc.s365_player_search(query, limit=limit):
@@ -263,8 +266,8 @@ def _bsd_players(query: str, limit: int) -> list[dict]:
                 "sport": "basketball",
                 "photo": p.get("photo") or ps.basketball_photo_url(p.get("id")),
             })
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("search: basketball players unavailable: %s", exc)
     # Round-robin interleave so BOTH sports survive the caller's `[:limit]`
     # cap, then stamp descending scores so search()'s score-sort preserves
     # this balanced order (all rows would otherwise tie and re-sort by name,
@@ -356,9 +359,9 @@ def search(query: str, limit: int = 10) -> dict[str, list[dict]]:
                     "logo":   t.get("logo") or None,
                     "score":  score_t,
                 })
-    except Exception:
+    except Exception as exc:
         # Roster cache may not be ready on cold start — search degrades gracefully
-        pass
+        log.debug("search: basketball roster cache not ready: %s", exc)
 
     # Attach BSD ids so EuroLeague-family games (BSD-sourced) match a favorite
     # saved from a 365-sourced search row. Crosswalk first; name-merge fallback
@@ -375,8 +378,8 @@ def search(query: str, limit: int = 10) -> dict[str, list[dict]]:
             bid = _bx.bsd_for_365(t["id"]) or bsd_by_norm.get(_bx.norm_name(t["name"]))
             if bid and bid != t["id"]:
                 teams.append({**t, "id": bid})            # sibling row → merges
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("search: BSD sibling rows failed: %s", exc)
 
     # ── Soccer teams (from accumulator) ─────────────────────────────────────
     for t in soccer_teams_snapshot():

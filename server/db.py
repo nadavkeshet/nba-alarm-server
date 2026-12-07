@@ -392,8 +392,8 @@ def _init_db() -> None:
             with engine.connect() as conn:
                 conn.execute(text(sql))
                 conn.commit()
-        except Exception:
-            pass  # column already exists – safe to ignore
+        except Exception as exc:
+            log.debug("schema: migration skipped (usually: column already exists): %s", exc)
 
     # ── v3 (soccer) — load multi-statement SQL file ───────────────────────
     soccer_schema_path = Path(__file__).resolve().parent / "migrations" / "001_soccer_schema.sql"
