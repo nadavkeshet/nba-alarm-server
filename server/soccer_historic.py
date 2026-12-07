@@ -15,7 +15,10 @@ Every field access is defensive — malformed incidents must never raise.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 
 # Canonical, ordered list of every category key this module can emit.
@@ -223,24 +226,24 @@ def detect_historic(match: dict, *, positions: dict | None = None) -> list[dict]
 
     try:
         out.extend(_detect_player_feats(match, base, positions))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("historic: player feats detector failed: %s", exc)
     try:
         out.extend(_detect_scoreline(match, base, hs, as_))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("historic: scoreline detector failed: %s", exc)
     try:
         out.extend(_detect_discipline(match, base))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("historic: discipline detector failed: %s", exc)
     try:
         out.extend(_detect_rarities(match, base, positions))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("historic: rarities detector failed: %s", exc)
     try:
         out.extend(_detect_shootout(match, base))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("historic: shootout detector failed: %s", exc)
 
     return out
 

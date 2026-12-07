@@ -141,7 +141,8 @@ class BSDLiveClient:
             self._stop.set()
             if self._ws is not None:
                 try: self._ws.close()
-                except Exception: pass
+                except Exception as exc:
+                    logger.debug("BSD WS close on stop failed: %s", exc)
             self._connected.clear()
         logger.info("BSDLiveClient stop requested")
 
@@ -276,8 +277,8 @@ class BSDLiveClient:
                 hist = deque(maxlen=80)
                 self._livedata_history[event_id] = hist
             hist.append((time.monotonic(), side, situation))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("BSD WS livedata history append failed: %s", exc)
 
     def _record_winprob(self, event_id: int, odds_payload: dict) -> None:
         """Append the implied win-prob derived from an odds frame. Best-effort —
@@ -291,8 +292,8 @@ class BSDLiveClient:
                 hist = deque(maxlen=40)
                 self._winprob_history[event_id] = hist
             hist.append((time.monotonic(), probs[0], probs[1], probs[2]))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("BSD WS win-prob history append failed: %s", exc)
 
     # ------------------------------------------------------------------
     # Callbacks
@@ -439,7 +440,8 @@ class BSDLiveClient:
                 # flag and exit instead of reconnecting.
                 if self._ws is not None:
                     try: self._ws.close()
-                    except Exception: pass
+                    except Exception as exc:
+                        logger.debug("BSD WS close after fatal error failed: %s", exc)
                 return
             logger.warning("BSD WS error frame: %s", msg)
             return

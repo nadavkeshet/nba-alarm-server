@@ -11,6 +11,8 @@ extend-exclude = ["scripts"]
 #   instead of Optional[X], and datetime.UTC.
 # - C4, PIE: needless comprehensions, dict() calls and repeated calls.
 # - W: stray whitespace.
+# - S110, S112: `except: pass` / `except: continue`. A swallowed error must
+#   leave at least a debug line (LOG_LEVEL=DEBUG shows them).
 # Not yet: E501 line length and I (import order). Import order can change
 # what runs first in modules with import-time side effects.
-select = ["E9", "F", "B", "UP", "C4", "PIE", "W"]
+select = ["E9", "F", "B", "UP", "C4", "PIE", "W", "S110", "S112"]

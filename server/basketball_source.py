@@ -421,8 +421,8 @@ def get_s365_basketball_standings(slug: str) -> dict | None:
             try:
                 comp_data = client.get("/competitions/", params={"competitions": str(comp_id)})
                 season_num = ((comp_data or {}).get("competitions") or [{}])[0].get("currentSeasonNum")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("365 standings: season lookup failed for comp %s: %s", comp_id, exc)
             data = None
             if season_num is not None:
                 try:
@@ -433,8 +433,8 @@ def get_s365_basketball_standings(slug: str) -> dict | None:
                     })
                     if ((full or {}).get("standings") or [{}])[0].get("rows"):
                         data = full
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("365 standings: regular-season table failed for comp %s: %s", comp_id, exc)
             if data is None:
                 data = client.get("/standings/", params={"competitions": str(comp_id)})
     except Exception as exc:

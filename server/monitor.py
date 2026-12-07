@@ -43,8 +43,11 @@ def _init_firebase() -> bool:
 
 _firebase_ready: bool = _init_firebase()
 
+# LOG_LEVEL=DEBUG (Railway variable) also shows the expected, handled
+# failures that are logged at debug level; anything unknown means INFO.
+_LOG_LEVEL = getattr(logging, os.environ.get("LOG_LEVEL", "INFO").strip().upper(), logging.INFO)
 logging.basicConfig(
-    level=logging.INFO,
+    level=_LOG_LEVEL if isinstance(_LOG_LEVEL, int) else logging.INFO,
     format="%(asctime)s  %(levelname)-5s  %(message)s",
     stream=sys.stdout,
     force=True,
@@ -291,8 +294,8 @@ def _fire_once(key: str, token: str = "") -> bool:
                     _FIRED_ALERTS.add(full_key)   # re-hydrate for future calls
                     log.info("DEDUP BLOCKED  (db)     | %s | ...%s", key, token[-8:] if token else "")
                     return False
-            except Exception:
-                pass  # DB unavailable — proceed cautiously
+            except Exception as exc:
+                log.warning("dedup: fired-alert DB check failed, using memory only: %s", exc)  # DB unavailable — proceed cautiously
         _FIRED_ALERTS.add(full_key)
     # Persist outside the lock — DB write is slow, shouldn't block concurrent checks
     if _DB_PERSIST_FIRED_FN is not None:
@@ -603,8 +606,8 @@ def fetch_game_summary_roster(game_id: str, date: str | None = None, league: str
                             for comp in g.get("competitions", [{}])[0].get("competitors", []):
                                 team_stubs.append(comp.get("team", {}))
                             break
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("box score: team lookup for game %s failed: %s", lookup_id, exc)
                 if team_stubs:
                     break
 
@@ -696,8 +699,8 @@ def _get_user_language(push_token: str) -> str:
     if _DB_GET_USER_LANGUAGE_FN:
         try:
             return _DB_GET_USER_LANGUAGE_FN(push_token) or "en"
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("user language lookup failed, using English: %s", exc)
     return "en"
 
 
@@ -765,8 +768,8 @@ def _send_push_notification(
         if _DB_SAVE_NOTIFICATION_FN is not None:
             try:
                 _DB_SAVE_NOTIFICATION_FN(push_token, title, body)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("notification history save failed: %s", exc)
     except fb_messaging.UnregisteredError:
         # Token is no longer valid (app uninstalled / re-installed without re-registering).
         # Remove it from the DB so we never attempt it again.

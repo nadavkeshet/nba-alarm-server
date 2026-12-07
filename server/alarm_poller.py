@@ -58,8 +58,8 @@ def _extract_player_pts(event: dict, target_id: str) -> int | None:
             for leader in cat.get("leaders", []):
                 if str(leader.get("athlete", {}).get("id")) == str(target_id):
                     return int(float(leader.get("value", 0)))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("poller: no points leader for player in event: %s", exc)
     return None
 
 
@@ -78,8 +78,8 @@ def _extract_player_stats(event: dict, target_id: str) -> dict[str, int]:
             for leader in cat.get("leaders", []):
                 if str(leader.get("athlete", {}).get("id")) == str(target_id):
                     stats[abbr] = int(float(leader.get("value", 0)))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("poller: player stat leaders unreadable: %s", exc)
     return stats
 
 
@@ -110,8 +110,8 @@ def _player_pts_from_summary(summary: dict, player_id: str) -> int | None:
                     if str(entry.get("athlete", {}).get("id")) == str(player_id):
                         raw = dict(zip(names, entry.get("stats", []), strict=False))
                         return int(raw.get("PTS", 0) or 0)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("poller: player points unreadable from box score: %s", exc)
     return None
 
 
@@ -125,8 +125,8 @@ def _player_stats_from_summary(summary: dict, player_id: str) -> dict[str, int]:
                     if str(entry.get("athlete", {}).get("id")) == str(player_id):
                         raw = dict(zip(names, entry.get("stats", []), strict=False))
                         return {k: int(raw.get(k, 0) or 0) for k in ("PTS", "REB", "AST", "STL", "BLK")}
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("poller: player stats unreadable from box score: %s", exc)
     return {}
 
 

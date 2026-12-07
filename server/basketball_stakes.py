@@ -73,7 +73,8 @@ def _build_index(league: str, date_iso: str) -> dict:
                 day = (base + timedelta(days=delta)).isoformat()
                 try:
                     data = get_games_by_date(client, day, sport_id=2)
-                except Exception:
+                except Exception as exc:
+                    log.debug("stakes: 365 games for %s unavailable: %s", day, exc)
                     continue
                 for g in (data.get("games") or []) if isinstance(data, dict) else []:
                     if g.get("competitionId") != comp_id:

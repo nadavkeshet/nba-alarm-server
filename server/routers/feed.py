@@ -121,8 +121,8 @@ def _feed_empty_ttl(iso_date: str) -> float:
         today_iso = _yyyymmdd_to_iso(_eastern_today()) or ""
         if iso_date and iso_date < today_iso:
             return 24 * 3600.0
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("feed TTL: date compare failed: %s", exc)
     return 900.0                            # 15 min
 
 
@@ -132,8 +132,8 @@ def _feed_today_iso(tz: str | None) -> str:
         try:
             from zoneinfo import ZoneInfo
             return datetime.now(ZoneInfo(tz)).date().isoformat()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("feed: bad client tz %r: %s", tz, exc)
     try:
         from monitor import _eastern_today
         return _yyyymmdd_to_iso(_eastern_today()) or ""
@@ -155,8 +155,8 @@ def _feed_ttl(iso_date: str, tz: str | None = None) -> float:
             return 12 * 3600.0
         if iso_date == today_iso:
             return 75.0
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("feed soccer TTL: date compare failed: %s", exc)
     return 6 * 3600.0
 
 
@@ -309,8 +309,8 @@ def _prewarm_feed_cache() -> None:
                     _feed_basketball(lg, iso, _PREWARM_TZ)
                 else:
                     _feed_soccer(lg, iso, _PREWARM_TZ)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("feed prewarm %s %s %s failed: %s", kind, lg, iso, exc)
 
         list(_FEED_POOL.map(_warm, work))
         log.info("feed cache prewarmed: %d (league,date) pairs over %d days", len(work), len(dates))

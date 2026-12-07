@@ -228,8 +228,8 @@ def _get_user_language_from_db(push_token: str) -> str:
             pref = session.get(UserPreferenceDB, push_token)
             if pref and hasattr(pref, 'language') and pref.language:
                 return pref.language
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("user language DB read failed, using English: %s", exc)
     return "en"
 
 
