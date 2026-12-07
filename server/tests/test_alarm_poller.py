@@ -227,7 +227,6 @@ def _alarm_endpoints_env(monkeypatch):
                            poolclass=StaticPool)
     db._Base.metadata.create_all(engine)
     monkeypatch.setattr(db, "engine", engine)
-    monkeypatch.setattr(main, "save_push_token", lambda *a, **k: None)
     monkeypatch.setattr(main, "_league_for_alarm", lambda *a: "winner_league")
     monkeypatch.setattr(main, "_resolve_monitor_game_id", lambda gid, *a: gid)
     monkeypatch.setattr(main, "start_radar_job", lambda: None)

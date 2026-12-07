@@ -72,7 +72,8 @@ from score365_adapter import (
 
 # ── Schema canary ────────────────────────────────────────────────────────────
 
-ADMIN_FCM_TOKEN = os.environ.get("ADMIN_FCM_TOKEN", "fMnOc5gAT9K0zZixXZ7arm:APA91bFQ0gWM1CnlsprB__6YIFp7xSNOi_LhgdNhbnAIixAn-mClMXM5Aj0F7p0FVDKRT8i9qeKLJCvp_gR3LIgxZ69tu9VVLn2ryEdly2WRRFy7T7z-sls")
+# Device that receives schema-canary pushes. Unset = log only.
+ADMIN_FCM_TOKEN = os.environ.get("ADMIN_FCM_TOKEN", "")
 _CANARY_LAST_ALERT: float = 0.0
 _CANARY_COOLDOWN   = 6 * 3600  # one alert per 6 hours max
 
@@ -102,20 +103,28 @@ def _check_game_schema(events: list[dict]) -> None:
             log.warning("Schema canary FCM failed: %s", exc)
 
 # ---------------------------------------------------------------------------
-# In-memory push token  (survives disk wipes on Render's ephemeral filesystem)
-# ---------------------------------------------------------------------------
-_MEM_PUSH_TOKEN:    str = ""
-_MEM_SOUND_CHANNEL: str = "classic_alarm"
-
-# ---------------------------------------------------------------------------
 # Roster cache  (populated at startup, refreshed on demand)
 # ---------------------------------------------------------------------------
 # Maps team_id (str) → {id, name, abbreviation, logo, players: [...]}
 _ROSTER_CACHE: dict[str, dict] = {}
 _CACHE_LOCK   = threading.Lock()
+_ROSTER_REFRESH_LOCK = threading.Lock()   # one refresh at a time
 
 
 def update_all_rosters() -> None:
+    # A refresh walks every team of every league upstream. Startup and the
+    # public /refresh-rosters both trigger it, so a second call while one is
+    # running is dropped instead of stacking another full walk.
+    if not _ROSTER_REFRESH_LOCK.acquire(blocking=False):
+        log.info("Roster cache: refresh already running, skipped.")
+        return
+    try:
+        _update_all_rosters()
+    finally:
+        _ROSTER_REFRESH_LOCK.release()
+
+
+def _update_all_rosters() -> None:
     from score365_adapter import LEAGUES
     all_leagues = list(LEAGUES.keys())
     log.info("Roster cache: refreshing teams for %d league(s)...", len(all_leagues))
@@ -154,23 +163,6 @@ def get_all_teams() -> list[dict]:
     teams.sort(key=lambda t: t.get("name", ""))
     return teams
 
-
-
-def save_push_token(push_token: str, sound_channel: str = "classic_alarm") -> None:
-    """Persist the push token in-memory."""
-    global _MEM_PUSH_TOKEN, _MEM_SOUND_CHANNEL
-    if not push_token:
-        return
-    changed = _MEM_PUSH_TOKEN != push_token
-    _MEM_PUSH_TOKEN    = push_token
-    _MEM_SOUND_CHANNEL = sound_channel
-    if changed:
-        log.info("Token registered %s", _tid(push_token))
-
-
-def get_saved_push_token() -> tuple[str, str]:
-    """Return (push_token, sound_channel) from in-memory store."""
-    return _MEM_PUSH_TOKEN, _MEM_SOUND_CHANNEL
 
 
 # ---------------------------------------------------------------------------
@@ -716,15 +708,11 @@ def _send_push_notification(
     sound_channel: str = "classic_alarm",
     alert_type: str = "alarm",
 ) -> None:
-    # Fall back to persisted token when caller passes empty string
+    # No token, no send. (This used to fall back to the last token any user
+    # registered, a leftover from the single-user days: wrong recipient.)
     if not push_token:
-        saved_token, saved_channel = get_saved_push_token()
-        if saved_token:
-            push_token    = saved_token
-            sound_channel = saved_channel
-        else:
-            log.warning("FCM: no push token available – notification dropped.")
-            return
+        log.warning("FCM: no push token – notification dropped.")
+        return
 
     if not _firebase_ready:
         log.warning("Firebase not initialised – skipping notification.")
