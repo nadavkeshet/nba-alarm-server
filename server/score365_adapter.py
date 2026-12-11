@@ -432,6 +432,31 @@ _window_cache: dict[int, tuple[float, list[dict]]] = {}
 _window_lock = threading.Lock()
 _WINDOW_TTL = 55  # seconds — matches 60s poll interval
 
+# Source health. An empty game list means either "no games" or "365scores is
+# down", and callers can't tell which. So the fetch below records whether the
+# source answered at all: any endpoint that answers (even with zero games)
+# counts as up; every endpoint failing counts as down.
+_health_lock = threading.Lock()
+_last_answer: float | None = None   # time.time() of the last answer
+_down_since: float | None = None    # start of the current failure streak
+
+
+def _record_answer(answered: bool) -> None:
+    global _last_answer, _down_since
+    now = time.time()
+    with _health_lock:
+        if answered:
+            _last_answer = now
+            _down_since = None
+        elif _down_since is None:
+            _down_since = now
+
+
+def source_health() -> dict:
+    """{"last_answer": ts or None, "down_since": ts or None} for 365scores."""
+    with _health_lock:
+        return {"last_answer": _last_answer, "down_since": _down_since}
+
 
 def _fetch_competition_window(competition_id: int) -> list[dict]:
     """
@@ -446,16 +471,21 @@ def _fetch_competition_window(competition_id: int) -> list[dict]:
             return cached[1]
 
     seen: dict[int, dict] = {}
-    with Client365() as client:
-        for endpoint in ("/games/current/", "/games/results/", "/games/fixtures/"):
-            try:
-                data = client.get(endpoint, params={"competitions": str(competition_id)})
-                for g in data.get("games", []):
-                    gid = g.get("id")
-                    if gid is not None and gid not in seen:
-                        seen[gid] = g
-            except Exception as exc:
-                log.debug("365scores: %s failed for %s: %s", endpoint, competition_id, exc)
+    answered = False
+    try:
+        with Client365() as client:
+            for endpoint in ("/games/current/", "/games/results/", "/games/fixtures/"):
+                try:
+                    data = client.get(endpoint, params={"competitions": str(competition_id)})
+                    answered = True
+                    for g in data.get("games", []):
+                        gid = g.get("id")
+                        if gid is not None and gid not in seen:
+                            seen[gid] = g
+                except Exception as exc:
+                    log.debug("365scores: %s failed for %s: %s", endpoint, competition_id, exc)
+    finally:
+        _record_answer(answered)
 
     games = list(seen.values())
     with _window_lock:
