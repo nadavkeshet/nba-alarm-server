@@ -70,8 +70,10 @@ from score365_adapter import (
     fetch_player_boxscore as api_fetch_boxscore,
     fetch_all_teams as api_fetch_all_teams,
     fetch_team_players as api_fetch_team_players,
+    source_health as api_source_health,
     validate_game_event,
 )
+import source_watch
 
 # ── Schema canary ────────────────────────────────────────────────────────────
 
@@ -710,6 +712,7 @@ def _send_push_notification(
     body: str,
     sound_channel: str = "classic_alarm",
     alert_type: str = "alarm",
+    save_history: bool = True,
 ) -> None:
     # No token, no send. (This used to fall back to the last token any user
     # registered, a leftover from the single-user days: wrong recipient.)
@@ -765,7 +768,7 @@ def _send_push_notification(
         response = fb_messaging.send(message)
         log.info("FCM push sent → %s", response)
         # Save to notification history for Trophy Room
-        if _DB_SAVE_NOTIFICATION_FN is not None:
+        if save_history and _DB_SAVE_NOTIFICATION_FN is not None:
             try:
                 _DB_SAVE_NOTIFICATION_FN(push_token, title, body)
             except Exception as exc:
@@ -781,6 +784,11 @@ def _send_push_notification(
                 log.warning("FCM: token invalidation callback failed: %s", cb_exc)
     except Exception as exc:
         log.error("FCM push failed: %s", exc)
+
+
+def _send_admin_push(token: str, title: str, body: str) -> None:
+    """Operational push to the admin device: silent, kept out of the Trophy Room."""
+    _send_push_notification(token, title, body, alert_type="silent", save_history=False)
 
 
 # ---------------------------------------------------------------------------
@@ -1400,24 +1408,21 @@ def start_radar_job() -> None:
         _radar_running = True
 
     log.info("RADAR: started.")
-    api_failures = 0
     try:
         while True:
             users = _DB_GET_ALL_USERS_FN() if _DB_GET_ALL_USERS_FN else []
             if not _has_passive_monitoring(users):
                 log.info("RADAR: no active preferences for any user – stopping.")
                 return
-            success = _run_radar_tick(users)
-            if success:
-                api_failures = 0
-            else:
-                api_failures += 1
-                if api_failures >= 3:
-                    log.error(
-                        "RADAR_API_DOWN: 365scores has failed %d consecutive ticks – "
-                        "alerts may be missed until it recovers.",
-                        api_failures,
-                    )
+            # The tick's result can't tell "no games" from "365scores down"
+            # (both are empty), so outages are judged from the adapter's own
+            # health record instead; source_watch logs RADAR_API_DOWN and
+            # pushes the admin once per outage.
+            _run_radar_tick(users)
+            try:
+                source_watch.check_source(api_source_health(), time.time(), _send_admin_push)
+            except Exception as exc:   # never let the watch stop the radar
+                log.warning("RADAR: source watch failed: %s", exc)
             time.sleep(POLL_INTERVAL)
     except Exception as exc:
         log.error("RADAR: unexpected error: %s", exc)

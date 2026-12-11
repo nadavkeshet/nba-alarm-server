@@ -37,9 +37,11 @@ from db import (
     _init_db,
     _migrate_team_ids_to_365,
 )
+import source_watch
 from monitor import (
     _ensure_radar_running,
     _fire_once,
+    _send_admin_push,
     clear_stale_state,
     get_today_games,
     register_db_check_fired,
@@ -308,6 +310,9 @@ async def lifespan(_app: FastAPI):
     threading.Thread(target=_prewarm_feed_cache, daemon=True).start()
     # Radar reads all users directly from DB — always start it
     _ensure_radar_running()
+    # Opt-in (ADMIN_PUSH_ON_START=1): a push to the admin phone proving the
+    # source-watch alert path works end to end. Off the startup path.
+    threading.Thread(target=source_watch.startup_ping, args=(_send_admin_push,), daemon=True).start()
     # v3 soccer radar (event-driven). Wired with our existing FCM helper + dedup.
     try:
         import soccer_monitor
