@@ -309,6 +309,36 @@ def _fire_once(key: str, token: str = "") -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Dedup keys: what counts as "the same alert"
+# ---------------------------------------------------------------------------
+# One rule for every source: a key names the event and its threshold, never
+# who asked for it (a manual alarm, a favorite, the league radar). A manual
+# alarm and a favorite that ask for the same thing ring once; different
+# thresholds ring each. Before this, player keys had no threshold (a favorite
+# at 20 points silently swallowed a manual alarm at 25) while game keys named
+# their source (a manual alarm and a favorite team rang twice for one moment).
+
+def close_game_key(game_id, quarter, max_diff) -> str:
+    return f"{game_id}_close_q{int(quarter)}_d{int(max_diff)}"
+
+
+def period_start_key(game_id, quarter) -> str:
+    return f"{game_id}_start_q{int(quarter)}"
+
+
+def total_points_key(game_id, player_id, threshold) -> str:
+    return f"{game_id}_{player_id}_total_pts_{int(threshold)}"
+
+
+def early_points_key(game_id, player_id, quarter, threshold) -> str:
+    return f"{game_id}_{player_id}_early_pts_q{int(quarter)}_{int(threshold)}"
+
+
+def triple_double_key(game_id, player_id) -> str:
+    return f"{game_id}_{player_id}_triple_double"
+
+
+# ---------------------------------------------------------------------------
 # Manual alarm registry  (radar skips games being monitored manually)
 # ---------------------------------------------------------------------------
 
@@ -987,11 +1017,11 @@ def start_player_monitoring_job(
                 # (race condition), _fire_once returns False and we skip the send
                 # to avoid a duplicate notification.
                 if condition == "pts_goal":
-                    did_fire = _fire_once(f"{game_id}_{player_id}_total_pts", push_token)
+                    did_fire = _fire_once(total_points_key(game_id, player_id, pts_threshold), push_token)
                 elif condition == "pts_early":
-                    did_fire = _fire_once(f"{game_id}_{player_id}_early_pts_q{quarter_deadline}", push_token)
+                    did_fire = _fire_once(early_points_key(game_id, player_id, quarter_deadline, pts_threshold), push_token)
                 elif condition == "triple_double":
-                    did_fire = _fire_once(f"{game_id}_{player_id}_triple_double", push_token)
+                    did_fire = _fire_once(triple_double_key(game_id, player_id), push_token)
                 else:
                     did_fire = True  # unknown condition — send anyway
 
@@ -1116,12 +1146,12 @@ def _run_radar_tick_for_user(
                     if notify_start and diff > max_d:
                         label = t_title("period_starting", language)
                         body_text = t_body_period_start(game_name, quarter, diff, language)
-                        dedup_key = f"{game_id}_fav_start_q{start_q}"
+                        dedup_key = period_start_key(game_id, start_q)
                     else:
                         title_key = "fav_team" if "team_name" in criteria else "radar"
                         label = t_title(title_key, language)
                         body_text = t_body_game(game_name, quarter, diff, language)
-                        dedup_key = f"{game_id}_fav_q{start_q}"
+                        dedup_key = close_game_key(game_id, start_q, max_d)
                     if _fire_once(dedup_key, token):
                         log.info("RADAR ALARM  fire   | %s | Q%d diff=%d | %s | %s", game_name, quarter, diff, label, _tid(push_token))
                         _send_push_notification(
@@ -1198,7 +1228,7 @@ def _run_radar_tick_for_user(
                         td_watch     = bool(fav_cfg.get("td_watch", False))
 
                         if total_pts_thr is not None and pts >= int(total_pts_thr):
-                            if _fire_once(f"{game_id}_{player_id}_total_pts", token):
+                            if _fire_once(total_points_key(game_id, player_id, total_pts_thr), token):
                                 log.info("RADAR ALARM  fire   | %s | %d pts in %s | %s", player_name, pts, game_name, _tid(push_token))
                                 _send_push_notification(
                                     push_token=push_token,
@@ -1209,7 +1239,7 @@ def _run_radar_tick_for_user(
 
                         if early_pts_q is not None and early_pts is not None:
                             if quarter <= int(early_pts_q) and pts >= int(early_pts):
-                                if _fire_once(f"{game_id}_{player_id}_early_pts_q{early_pts_q}", token):
+                                if _fire_once(early_points_key(game_id, player_id, early_pts_q, early_pts), token):
                                     _send_push_notification(
                                         push_token=push_token,
                                         title=t_title("early_points", language),
@@ -1221,7 +1251,7 @@ def _run_radar_tick_for_user(
                         if td_watch and _check_triple_double(pts, reb, ast, stl, blk) \
                                 and not (quarter >= 4 and clock_mins_td <= 3):
                             hot = [f"{n} {v}" for n, v in zip(["PTS","REB","AST","STL","BLK"], [pts,reb,ast,stl,blk], strict=True) if v >= 9]
-                            if _fire_once(f"{game_id}_{player_id}_triple_double", token):
+                            if _fire_once(triple_double_key(game_id, player_id), token):
                                 _send_push_notification(
                                     push_token=push_token,
                                     title=t_title("triple_double", language),

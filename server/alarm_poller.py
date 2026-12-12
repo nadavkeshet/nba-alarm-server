@@ -14,7 +14,17 @@ from sqlalchemy.orm import Session
 import db
 from db import Alarm
 from i18n import t_body_game, t_body_period_start, t_title
-from monitor import _clock_minutes_remaining, _fire_once, _send_push_notification, get_games_by_id
+from monitor import (
+    _clock_minutes_remaining,
+    _fire_once,
+    _send_push_notification,
+    close_game_key,
+    early_points_key,
+    get_games_by_id,
+    period_start_key,
+    total_points_key,
+    triple_double_key,
+)
 from score365_adapter import fetch_player_boxscore as api_fetch_boxscore, next_game_start
 from store import _get_user_language_from_db
 
@@ -381,19 +391,21 @@ async def _alarm_poller() -> None:
                     ):
                         result = None   # game over: expire, never ring hours late
                     if isinstance(result, dict):
-                        # Build dedup key using the same format as the radar
-                        # so poller and radar share one dedup set and never
-                        # both fire.
+                        # The radar builds its keys with the same functions, so
+                        # a manual alarm and a favorite asking for the same
+                        # thing ring once (see monitor.close_game_key).
                         gid = alarm.game_id or alarm.target_id
                         pid = alarm.target_id
-                        if alarm.condition_type == "score_diff":
-                            dedup_key = f"{gid}_game_q{alarm.start_quarter or 4}_id{alarm.id}"
+                        if alarm.condition_type == "score_diff" and getattr(alarm, "notify_at_start", False):
+                            dedup_key = period_start_key(gid, alarm.start_quarter or 4)
+                        elif alarm.condition_type == "score_diff":
+                            dedup_key = close_game_key(gid, alarm.start_quarter or 4, alarm.threshold)
                         elif alarm.condition_type == "points" and (alarm.start_quarter or 0) > 0:
-                            dedup_key = f"{gid}_{pid}_early_pts_q{alarm.start_quarter}"
+                            dedup_key = early_points_key(gid, pid, alarm.start_quarter, alarm.threshold)
                         elif alarm.condition_type == "points":
-                            dedup_key = f"{gid}_{pid}_total_pts"
+                            dedup_key = total_points_key(gid, pid, alarm.threshold)
                         else:  # triple_double
-                            dedup_key = f"{gid}_{pid}_triple_double"
+                            dedup_key = triple_double_key(gid, pid)
 
                         if not _fire_once(dedup_key, alarm.user_token):
                             # Already fired by radar or a previous poller tick — skip
